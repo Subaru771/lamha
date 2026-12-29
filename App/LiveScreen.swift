@@ -161,7 +161,7 @@ struct Picture: View {
             Label { Text(m, format: .dateTime.hour().minute().second()).monospacedDigit() } icon: { Image(systemName: "clock.arrow.circlepath") }
             Button("Back to live") { model.goLive() }.fontWeight(.bold).foregroundStyle(Look.glow)
         }
-        .font(.footnote.weight(.semibold)).foregroundStyle(.white).padding(.horizontal, 12).padding(.vertical, 9).background(.black.opacity(0.62), in: .capsule)
+        .font(.footnote.weight(.semibold)).foregroundStyle(.white).padding(.horizontal, 12).padding(.vertical, 9).background(.black.opacity(0.62), in: .capsule).lineLimit(1).fixedSize()
     }
     private func clamp(_ s: CGSize, _ b: CGSize) -> CGSize {
         let x = b.width * (scale - 1) / 2, y = b.height * (scale - 1) / 2
