@@ -72,12 +72,12 @@ struct Bulb: View {
             Circle().fill(LinearGradient(colors: [Color(white: 0.17), Color(white: 0.04)], startPoint: .top, endPoint: .bottom)).frame(width: r * 1.24)
             TimelineView(.animation(paused: !searching || still)) { t in
                 let turn = searching && !still ? t.date.timeIntervalSinceReferenceDate * 1.4 : 0
-                ForEach(0..<8, id: \.self) { i in
+                ZStack { ForEach(0..<8, id: \.self) { i in
                     let a = Double(i) / 8 * 2 * .pi
                     let near = searching ? pow(max(0, cos(a - turn)), 3) : (lit ? 0.75 : 0.12)
                     Circle().fill(Color(white: 0.3)).overlay(Circle().fill(Look.glow.opacity(near)))
                         .frame(width: r * 0.105).offset(x: cos(a) * r * 0.47, y: sin(a) * r * 0.47)
-                }
+                } }
                 .frame(width: r * 1.24, height: r * 1.24)
             }
             Circle().fill(Color(white: 0.09)).overlay(Circle().stroke(Color(white: 0.32), lineWidth: r * 0.025)).frame(width: r * 0.58)
