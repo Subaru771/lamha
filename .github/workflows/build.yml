@@ -6,7 +6,7 @@ permissions: { contents: write }
 env: { GH_TOKEN: '${{ github.token }}', TAG: 'test-${{ github.run_id }}' }
 jobs:
   test:
-    runs-on: macos-26
+    runs-on: macos-15
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
