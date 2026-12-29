@@ -142,8 +142,8 @@ final class Link {
                 for m in channels[ch, default: Channel()].take(i, b.cut(4, b.count)) {
                     switch ch {
                     case 0:
-                        guard m.count >= 40 else { if m.count >= 12, m.u16(0) == 4882, m.u32(8) == 1 { return true }; break }
-                        if m.u16(0) == 4882, m.u32(8) == 1 { return true }
+                        if m.count >= 12, m.u32(8) == 1 { return true }
+                        guard m.count >= 40 else { break }
                         let code = m.u16(0), said = m.cut(40, m.count)
                         if Order.infoReplies.contains(code), let i = Info(said) {
                             onInfo(i)
