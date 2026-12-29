@@ -35,11 +35,17 @@ func reply(_ u: URL) -> Data {
 let locked = ProcessInfo.processInfo.environment["LOCKED"] ?? ""
 let wait = DispatchSemaphore(value: 0)
 Task {
-    let c = try? await Cloud.cameras(email: "a@b.c", password: "x", fetch: { reply($0) })
+    let r = try? await Cloud.signIn(email: "a@b.c", password: "x", fetch: { reply($0) }), c = r?.0
     check("sign-in moves on to the region that has the camera", c == [Camera(id: "TNPTEST-123456-ABCDE", name: "Hall", password: "demopassword123", key: "TESTKEY", encrypted: true, lastAddress: "10.0.0.9")])
     var why: Cloud.Problem?
-    do { _ = try await Cloud.cameras(email: "a", password: "x", fetch: { _ in Data(#"{"code":"20261"}"#.utf8) }) } catch { why = error as? Cloud.Problem }
+    do { _ = try await Cloud.signIn(email: "a", password: "x", fetch: { _ in Data(#"{"code":"20261"}"#.utf8) }) } catch { why = error as? Cloud.Problem }
     check("wrong password is reported", why == .wrong("20261"))
+    let pass = Cloud.Pass(gate: "https://gw-eu.xiaoyi.com", user: "7", token: "t", secret: "s")
+    check("the sign-in is kept for later", r?.1 == pass)
+    let again = try? await Cloud.cameras(pass, fetch: { reply($0) })
+    check("a new camera password can be fetched later", again == c && c != nil)
+    why = nil; do { _ = try await Cloud.cameras(pass, fetch: { _ in Data(#"{"code":"20202"}"#.utf8) }) } catch { why = error as? Cloud.Problem }
+    check("an old sign-in is noticed", why == .expired)
     check("sign-in text is safe to send", Cloud.encode([("a", "x+y/z=&")]) == "a=x%2By%2Fz%3D%26")
     wait.signal()
 }

@@ -52,7 +52,7 @@ struct SignInView: View {
                 case .wrong(let c): problem = "YI did not accept this email and password (code \(c))."
                 case .noCamera: problem = "You're signed in, but this account has no camera."
                 case .unusable: problem = "Your camera is a type that Lamha can't connect to yet."
-                case .offline: problem = "YI's servers can't be reached. Check your internet and try again."
+                case .offline, .expired: problem = "YI's servers can't be reached. Check your internet and try again."
                 }
             } catch { problem = "The camera's keys could not be saved in the keychain." }
             busy = false

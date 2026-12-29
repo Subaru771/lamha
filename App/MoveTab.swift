@@ -22,7 +22,7 @@ struct Joystick: View {
         GeometryReader { g in
             let w = min(g.size.width, g.size.height * 0.92), r = w * 0.27
             ZStack {
-                Bulb(look: shown, lit: ready, searching: model.state == .searching || model.state == .connecting)
+                Bulb(look: shown, lit: ready, searching: [.searching, .connecting, .renewing].contains(model.state))
                     .frame(width: r * 2, height: r * 2.84)
                     .contentShape(.rect)
                     .gesture(DragGesture(minimumDistance: 0).onChanged { v in

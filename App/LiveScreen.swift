@@ -109,7 +109,7 @@ struct Status: View {
     @Environment(AppModel.self) private var model
     private var words: String {
         if model.moment != nil { return "Watching a recording" }
-        switch model.state { case .live: return "Live"; case .connecting: return "Connecting"; case .searching: return "Searching"; case .asleep: return "Asleep"; default: return "Not connected" }
+        switch model.state { case .live: return "Live"; case .connecting, .renewing: return "Connecting"; case .searching: return "Searching"; case .asleep: return "Asleep"; default: return "Not connected" }
     }
     var body: some View {
         HStack(spacing: 7) {
@@ -172,6 +172,9 @@ struct Picture: View {
             switch model.state {
             case .searching: Text("Looking for your camera…").font(.headline)
             case .connecting: Text("Camera found. Opening the picture…").font(.headline)
+            case .renewing:
+                Text("The camera restarted").font(.headline)
+                Text("Getting its new password from YI…").font(.footnote)
             case .notFound:
                 Text("Your camera isn't answering").font(.headline)
                 Text("Check that it's on and that this iPhone uses the same Wi‑Fi. Lamha also needs Local Network turned on in Settings.").font(.footnote)
@@ -209,7 +212,7 @@ struct SettingsSheet: View {
                 }
                 Section { Toggle("Swap left and right", isOn: $model.swapped) } footer: { Text("Turn this on if the camera turns the opposite way.") }
                 Section { LabeledContent("Address on your Wi‑Fi", value: model.camera?.lastAddress ?? "Not known yet") } footer: { Text("Lamha works while this iPhone is on the same Wi‑Fi as the camera.") }
-                Section { Button("Sign out", role: .destructive) { leaving = true } } footer: { Text("Removes the camera's keys from this iPhone. The camera and your YI account stay as they are.") }
+                Section { Button("Sign out", role: .destructive) { leaving = true } } footer: { Text("Removes the camera's keys and your YI sign-in from this iPhone. The camera and your YI account stay as they are.") }
             }
             .scrollContentBackground(.hidden).background(Wall()).listRowBackground(Look.raised)
             .navigationTitle("Settings").navigationBarTitleDisplayMode(.inline)

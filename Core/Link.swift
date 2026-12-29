@@ -1,6 +1,6 @@
 import Foundation
 
-enum LinkState: Equatable { case searching, connecting, live, asleep, notFound, refused, noNetwork }
+enum LinkState: Equatable { case searching, connecting, live, asleep, renewing, notFound, refused, noNetwork }
 enum Turn: UInt32 { case up = 1, down, left, right }
 
 /// Talks to the camera on its own thread, and keeps trying until stopped.

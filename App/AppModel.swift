@@ -91,8 +91,27 @@ final class Feed {
     }
 
     func signIn(email: String, password: String) async throws {
-        let found = try await Cloud.cameras(email: email, password: password)
-        try Vault.save(found); cameras = found; choose(found[0])
+        let (found, pass) = try await Cloud.signIn(email: email, password: password)
+        try Vault.save(found); Vault.keep(pass); cameras = found; choose(found[0])
+    }
+    /// The camera makes itself a new password when it restarts. This fetches it, so nobody has to sign in again.
+    private func renew(_ old: Camera) {
+        guard let pass = Vault.pass() else { return }
+        state = .renewing; let mine = link
+        Task {
+            for wait in [0.0, 4, 8, 15] {
+                try? await Task.sleep(for: .seconds(wait))
+                guard link === mine, awake else { return }
+                do {
+                    guard var new = try await Cloud.cameras(pass).first(where: { $0.id == old.id }) else { break }
+                    guard new.password != old.password || new.key != old.key else { continue }
+                    guard link === mine, let i = cameras.firstIndex(where: { $0.id == old.id }) else { return }
+                    new.lastAddress = cameras[i].lastAddress ?? new.lastAddress; cameras[i] = new; camera = new; try? Vault.save(cameras)
+                    link?.stop(); link = nil; connect(); return
+                } catch Cloud.Problem.offline { continue } catch { break }
+            }
+            if link === mine { state = .refused }
+        }
     }
     func choose(_ c: Camera) {
         UserDefaults.standard.set(c.id, forKey: "camera"); disconnect(); camera = c
@@ -113,6 +132,7 @@ final class Feed {
             self.state = s; UIApplication.shared.isIdleTimerDisabled = s == .live
             if s != .live { if self.recordingSince != nil { self.record() }; self.talk(false) }
             if s == .searching { self.moment = nil }
+            if s == .refused, self.fixed == nil { self.renew(camera) }
         } }
         l.onInfo = { [weak self, weak l] i in Task { @MainActor in if let self, let l, self.link === l { self.learn(i) } } }
         l.onSaved = { [weak self] n in Task { @MainActor in self?.saved(n) } }
@@ -321,15 +341,19 @@ enum Album {
 /// The camera's keys, kept in the iPhone's keychain.
 enum Vault {
     struct Failed: Error {}
-    private static let q: [CFString: Any] = [kSecClass: kSecClassGenericPassword, kSecAttrService: "app.lamha.camera", kSecAttrAccount: "cameras"]
-    static func load() -> [Camera] {
+    private static func q(_ name: String) -> [CFString: Any] { [kSecClass: kSecClassGenericPassword, kSecAttrService: "app.lamha.camera", kSecAttrAccount: name] }
+    private static func read<T: Decodable>(_ name: String) -> T? {
         var r: CFTypeRef?
-        guard SecItemCopyMatching(q.merging([kSecReturnData: true]) { $1 } as CFDictionary, &r) == errSecSuccess, let d = r as? Data else { return [] }
-        return (try? JSONDecoder().decode([Camera].self, from: d)) ?? []
+        guard SecItemCopyMatching(q(name).merging([kSecReturnData: true]) { $1 } as CFDictionary, &r) == errSecSuccess, let d = r as? Data else { return nil }
+        return try? JSONDecoder().decode(T.self, from: d)
     }
-    static func save(_ c: [Camera]) throws {
-        let d = try JSONEncoder().encode(c); clear()
-        guard SecItemAdd(q.merging([kSecValueData: d, kSecAttrAccessible: kSecAttrAccessibleWhenUnlockedThisDeviceOnly]) { $1 } as CFDictionary, nil) == errSecSuccess else { throw Failed() }
+    private static func write<T: Encodable>(_ v: T, _ name: String) throws {
+        let d = try JSONEncoder().encode(v); SecItemDelete(q(name) as CFDictionary)
+        guard SecItemAdd(q(name).merging([kSecValueData: d, kSecAttrAccessible: kSecAttrAccessibleWhenUnlockedThisDeviceOnly]) { $1 } as CFDictionary, nil) == errSecSuccess else { throw Failed() }
     }
-    static func clear() { SecItemDelete(q as CFDictionary) }
+    static func load() -> [Camera] { read("cameras") ?? [] }
+    static func save(_ c: [Camera]) throws { try write(c, "cameras") }
+    static func pass() -> Cloud.Pass? { read("pass") }
+    static func keep(_ p: Cloud.Pass) { try? write(p, "pass") }
+    static func clear() { for n in ["cameras", "pass"] { SecItemDelete(q(n) as CFDictionary) } }
 }
