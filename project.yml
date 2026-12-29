@@ -1,0 +1,30 @@
+name: Lamha
+options:
+  deploymentTarget: { iOS: '17.4' }
+  developmentLanguage: en
+targets:
+  Lamha:
+    type: application
+    platform: iOS
+    sources:
+      - { path: App, excludes: [Info.plist] }
+      - Core
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: app.lamha.camera
+        SWIFT_VERSION: '5.9'
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+        TARGETED_DEVICE_FAMILY: '1'
+    info:
+      path: App/Info.plist
+      properties:
+        CFBundleDisplayName: Lamha
+        CFBundleShortVersionString: '1.0'
+        CFBundleVersion: '1'
+        NSLocalNetworkUsageDescription: Lamha finds your camera on your Wi-Fi and shows its live picture.
+        NSPhotoLibraryAddUsageDescription: Lamha saves the photos and videos you take from the camera.
+        UILaunchScreen: { UIColorName: Launch }
+        UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait, UIInterfaceOrientationLandscapeLeft, UIInterfaceOrientationLandscapeRight]
+        ITSAppUsesNonExemptEncryption: false
+schemes:
+  Lamha: { build: { targets: { Lamha: all } } }

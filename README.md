@@ -1,0 +1,8 @@
+# Lamha
+An iPhone app that shows a YI IoT (TNP type) camera directly over home Wi-Fi: live picture, sound, turning, photos and recordings.
+You sign in to YI once so the app can learn your camera's own keys. Your password is not saved, and video never goes through a server.
+
+Only for cameras you own. Not connected to YI. The connection format was learned from public research, including
+[LocalCameraHub](https://github.com/christophermonterocortes-cr/LocalCameraHub), [yi-rtsp](https://github.com/amberdemon/yi-rtsp),
+[private_camera](https://github.com/VilimTrakos/private_camera) and [Palant's notes on PPPP](https://palant.info/).
+`tools/fake_camera.py` is a pretend camera for tests; its room, ID and keys are made up.
