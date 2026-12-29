@@ -77,6 +77,8 @@ final class Link {
         var channels: [UInt8: Channel] = [:], order = Sequencer()
         var use: UInt8 = 1, echoes = false, playing = false, moment: UInt32 = 0, asleep = false
         let began = Date(); var lastVideo = Date()
+        /// After a change of sharpness: the old mark, which stays welcome until the new picture starts.
+        var before: UInt8?, early: [Frame] = []
         func post(_ ch: UInt8, _ body: Data) {
             let i = out[ch, default: 0]; out[ch] = i &+ 1
             let m = Wire.message(Wire.data, Data([0xD1, ch]) + Data(be16: i) + body)
@@ -85,7 +87,8 @@ final class Link {
         func command(_ c: UInt16, _ p: Data) { number &+= 1; post(0, Wire.command(c, number: number, payload: p, camera: camera)) }
         func quality() -> UInt8 { lock.withLock { sharp } ? 1 : 2 }
         /// Every switch of picture gets a new mark, so leftovers of the old one can be told apart.
-        func fresh() { use = use == 255 ? 2 : use + 1; order = Sequencer(); lastVideo = Date(); moment = 0 }
+        func mark() { use = use == 255 ? 2 : use + 1; lastVideo = Date() }
+        func fresh() { mark(); before = nil; early = []; order = Sequencer(); moment = 0 }
         lock.withLock { jobs.removeAll() }
         defer {
             if open {
@@ -114,7 +117,9 @@ final class Link {
                     case .voice(let a): spoken &+= 1; post(1, Wire.voice(a, number: spoken))
                     case .play(let d): fresh(); playing = true; command(0x2346, Data([use, quality(), 1, 0]) + Clip.stamp(d))
                     case .live: fresh(); playing = false; command(0x2345, Data([use, quality(), 1, 0]))
-                    case .sharp: fresh(); command(0x1311, Data(be32: UInt32(quality())) + Data(be32: UInt32(use)))
+                    case .sharp:
+                        if echoes { before = use; early = []; mark() } else { fresh() }
+                        command(0x1311, Data(be32: UInt32(quality())) + Data(be32: UInt32(use)))
                     }
                 }
                 for (i, w) in waiting where now.timeIntervalSince(w.1) > 0.4 {
@@ -154,11 +159,19 @@ final class Link {
                     case 1: if let a = Media.audio(m) { onAudio(a) }
                     case 2, 3, 4, 5:
                         guard playing == (ch > 3), m.count > 28 else { break }
-                        if m[5] == use, use > 1 { echoes = true } else if echoes { break }
+                        if m[5] == use, use > 1 { echoes = true } else if echoes, m[5] != before { break }
                         lastVideo = Date()
                         if playing, m.u32(12) > moment { moment = m.u32(12); onMoment(Date(timeIntervalSince1970: Double(moment))) }
                         guard let f = Media.video(m, isKey: ch % 2 == 0, password: camera.password) else { break }
-                        for x in order.take(f) { if !live, !asleep { live = true; onState(.live) }; onVideo(x) }
+                        var ready: [Frame] = []
+                        if before != nil, m[5] == use {
+                            if f.isKey {
+                                order = Sequencer(); ready = order.take(f)
+                                for e in early { ready += order.take(e) }
+                                before = nil; early = []
+                            } else { early = Array(early.suffix(11)); early.append(f); ready = order.take(f) }
+                        } else { ready = order.take(f) }
+                        for x in ready { if !live, !asleep { live = true; onState(.live) }; onVideo(x) }
                     default: break
                     }
                 }
