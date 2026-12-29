@@ -1,7 +1,7 @@
 #!/bin/bash
 # Waits for the newest build, then puts its app and pictures in the folder given.
 # When GitHub had no free Mac, it asks again, up to three times.
-R=$(gh run list -L 1 --json databaseId -q '.[0].databaseId'); mkdir -p "$1"
+R=$(gh run list -w Lamha -L 1 --json databaseId -q '.[0].databaseId'); mkdir -p "$1"
 for t in 1 2 3 4; do
   gh run watch $R --exit-status --interval 15 >/dev/null 2>&1 && break
   gh run view $R 2>/dev/null | grep -q 'not acquired by Runner' && [ $t -lt 4 ] || break

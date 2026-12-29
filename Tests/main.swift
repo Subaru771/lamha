@@ -105,7 +105,7 @@ all.onState = { s in lk.withLock { visit.append(s) } }; all.onInfo = { i in lk.w
 all.onClips = { c in lk.withLock { clips = c } }; all.onMoment = { m in lk.withLock { moments.append(m) } }; all.onVideo = { _ in lk.withLock { shown += 1 } }
 func rest(_ s: Double) { Thread.sleep(forTimeInterval: s) }
 func now() -> Info? { lk.withLock { infos.last } }
-func count() -> Int { lk.withLock { shown } }
+func total() -> Int { lk.withLock { shown } }
 all.start(); rest(2.5)
 check("camera describes itself", now().map { $0.places == [1, 2, 3] && $0.card == .good && $0.microphone == 80 && $0.night == .auto && $0.patrolsAround && $0.patrolStay == 10 && !$0.asleep && $0.hasCrying } == true)
 for o in [Order.night(.night), .sensitivity(2), .crying(true), .loud(true), .loudLevel(60), .peopleOnly(true), .microphone(35), .statusLight(false), .recordsAlways(true), .flipped(true)] { all.send(o) }
@@ -118,14 +118,14 @@ all.send(.talk); for p in pieces.prefix(30) { all.say(p) }; all.send(.hush); all
 let list = lk.withLock { clips }
 check("list of recordings (\(list.count))", list.count == 21)
 if let c = list.dropLast().last {
-    let before = count(); all.play(c.start + 30); rest(2.5)
+    let before = total(); all.play(c.start + 30); rest(2.5)
     let m = lk.withLock { moments }.compactMap { $0 }
-    check("a recording plays from the chosen moment", count() - before > 20 && m.first.map { abs($0.timeIntervalSince(c.start) - 30) < 2 } == true && m == m.sorted())
+    check("a recording plays from the chosen moment", total() - before > 20 && m.first.map { abs($0.timeIntervalSince(c.start) - 30) < 2 } == true && m == m.sorted())
 }
-all.goLive(); all.sharpen(false); var mark = count(); rest(1.5); check("back to live, in the lighter picture", count() - mark > 10)
-all.send(.asleep(true)); rest(10.5); mark = count(); rest(0.5)
-check("a sleeping camera is left in peace", lk.withLock { visit } == [.searching, .connecting, .live, .asleep] && count() == mark)
-all.send(.asleep(false)); rest(1.5); check("and wakes up again", lk.withLock { visit }.last == .live && count() > mark)
+all.goLive(); all.sharpen(false); var mark = total(); rest(1.5); check("back to live, in the lighter picture", total() - mark > 10)
+all.send(.asleep(true)); rest(10.5); mark = total(); rest(0.5)
+check("a sleeping camera is left in peace", lk.withLock { visit } == [.searching, .connecting, .live, .asleep] && total() == mark)
+all.send(.asleep(false)); rest(1.5); check("and wakes up again", lk.withLock { visit }.last == .live && total() > mark)
 all.stop(); rest(0.5)
 let later = ((try? JSONSerialization.jsonObject(with: Data(contentsOf: URL(fileURLWithPath: CommandLine.arguments[1])))) as? [Any] ?? []).compactMap { $0 as? [Any] }
 check("the camera understood the voice", later.contains { $0[0] as? String == "voice" && $0[2] as? Int == 20 } && !later.contains { $0[0] as? String == "voice" && $0[1] as? Bool == false })

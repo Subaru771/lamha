@@ -1,0 +1,17 @@
+# Checks the camera code against the pretend camera.
+name: Tests
+on: { push: { branches: [main] }, workflow_dispatch: {} }
+concurrency: { group: lamha-tests, cancel-in-progress: true }
+permissions: { contents: read }
+jobs:
+  test:
+    runs-on: macos-15
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - name: Tests
+        run: |
+          export LOCKED="$(printf 'demopassword123\001' | openssl enc -aes-128-ecb -nopad -K "$(printf 'TNPTEST-123456-A' | xxd -p)" | xxd -p | tr -d '\n')"
+          swiftc -swift-version 5 -o "$RUNNER_TEMP/tests" Core/*.swift Tests/main.swift
+          python3 tools/fake_camera.py "$RUNNER_TEMP/log.json" & sleep 1
+          "$RUNNER_TEMP/tests" "$RUNNER_TEMP/log.json"
