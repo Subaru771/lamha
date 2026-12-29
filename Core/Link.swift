@@ -1,6 +1,6 @@
 import Foundation
 
-enum LinkState: Equatable { case searching, connecting, live, notFound, refused, noNetwork }
+enum LinkState: Equatable { case searching, connecting, live, asleep, notFound, refused, noNetwork }
 enum Turn: UInt32 { case up = 1, down, left, right }
 
 /// Talks to the camera on its own thread, and keeps trying until stopped.
@@ -9,18 +9,31 @@ final class Link {
     var onAddress: (String) -> Void = { _ in }
     var onVideo: (Frame) -> Void = { _ in }
     var onAudio: (Data) -> Void = { _ in }
+    var onInfo: (Info) -> Void = { _ in }
+    /// The number of the place just saved, or nil if the camera could not save it.
+    var onSaved: (Int?) -> Void = { _ in }
+    var onClips: ([Clip]) -> Void = { _ in }
+    /// The moment being played from the memory card, once a second; nil when there is nothing more to play.
+    var onMoment: (Date?) -> Void = { _ in }
 
+    private enum Job { case order(Order), voice(Data), play(Date), live, sharp(Bool) }
     private let camera: Camera, fixed: (String, UInt16)?
     private let lock = NSLock()
-    private var running = false, orders: [(UInt16, Data)] = []
+    private var running = false, jobs: [Job] = [], sharp: Bool
 
-    init(camera: Camera, fixed: (String, UInt16)? = nil) { self.camera = camera; self.fixed = fixed }
+    init(camera: Camera, fixed: (String, UInt16)? = nil, sharp: Bool = true) { self.camera = camera; self.fixed = fixed; self.sharp = sharp }
 
     func start() { lock.withLock { running = true }; let t = Thread { [self] in run() }; t.qualityOfService = .userInteractive; t.start() }
     func stop() { lock.withLock { running = false } }
-    func move(_ t: Turn) { order(0x4012, Data(be32: t.rawValue) + Data(be32: 0)) }
-    func halt() { order(0x4013, Data()) }
-    private func order(_ c: UInt16, _ p: Data) { lock.withLock { orders.append((c, p)) } }
+    func move(_ t: Turn) { send(Order(0x4012, Data(be32: t.rawValue) + Data(be32: 0))) }
+    func halt() { send(Order(0x4013)) }
+    func send(_ o: Order) { add(.order(o)) }
+    /// One piece of the user's voice, as AAC with its ADTS wrapper.
+    func say(_ aac: Data) { add(.voice(aac)) }
+    func play(_ at: Date) { add(.play(at)) }
+    func goLive() { add(.live) }
+    func sharpen(_ on: Bool) { lock.withLock { sharp = on }; add(.sharp(on)) }
+    private func add(_ j: Job) { lock.withLock { jobs.append(j) } }
     private var on: Bool { lock.withLock { running } }
 
     private func run() {
@@ -60,15 +73,20 @@ final class Link {
     /// Returns true if the camera refused the password.
     private func talk(_ s: Socket, _ start: Peer, _ g: Wire.Greeting) -> Bool {
         var peer = start, open = false, sentHello = Date.distantPast, live = false
-        var waiting: [UInt16: (Data, Date, Int)] = [:], out: UInt16 = 0, number: UInt16 = 0
+        var waiting: [UInt32: (Data, Date, Int)] = [:], out: [UInt8: UInt16] = [:], number: UInt16 = 0, spoken: UInt32 = 0
         var channels: [UInt8: Channel] = [:], order = Sequencer()
+        var use: UInt8 = 1, echoes = false, playing = false, moment: UInt32 = 0, asleep = false
         let began = Date(); var lastVideo = Date()
-        func command(_ c: UInt16, _ p: Data) {
-            number &+= 1
-            let m = Wire.message(Wire.data, Data([0xD1, 0]) + Data(be16: out) + Wire.command(c, number: number, payload: p, camera: camera))
-            waiting[out] = (m, Date(), 0); out &+= 1; s.send(m, peer)
+        func post(_ ch: UInt8, _ body: Data) {
+            let i = out[ch, default: 0]; out[ch] = i &+ 1
+            let m = Wire.message(Wire.data, Data([0xD1, ch]) + Data(be16: i) + body)
+            waiting[UInt32(ch) << 16 | UInt32(i)] = (m, Date(), 0); s.send(m, peer)
         }
-        lock.withLock { orders.removeAll() }
+        func command(_ c: UInt16, _ p: Data) { number &+= 1; post(0, Wire.command(c, number: number, payload: p, camera: camera)) }
+        func quality() -> UInt8 { lock.withLock { sharp } ? 1 : 2 }
+        /// Every switch of picture gets a new mark, so leftovers of the old one can be told apart.
+        func fresh() { use = use == 255 ? 2 : use + 1; order = Sequencer(); lastVideo = Date(); moment = 0 }
+        lock.withLock { jobs.removeAll() }
         defer {
             if open {
                 command(0x4013, Data()); command(767, Data(count: 8)); Thread.sleep(forTimeInterval: 0.05)
@@ -87,8 +105,18 @@ final class Link {
                     } else { s.send(Wire.message(Wire.punch, g.did), peer); s.send(Wire.message(Wire.ready, g.did), peer) }
                 }
             } else {
+                if asleep { lastVideo = now }
+                if playing, now.timeIntervalSince(lastVideo) > 6 { lastVideo = now; onMoment(nil) }
                 if now.timeIntervalSince(lastVideo) > 9 { return false }
-                for (c, p) in lock.withLock({ () -> [(UInt16, Data)] in defer { orders.removeAll() }; return orders }) { command(c, p) }
+                for j in lock.withLock({ () -> [Job] in defer { jobs.removeAll() }; return jobs }) {
+                    switch j {
+                    case .order(let o): command(o.code, o.payload)
+                    case .voice(let a): spoken &+= 1; post(1, Wire.voice(a, number: spoken))
+                    case .play(let d): fresh(); playing = true; command(0x2346, Data([use, quality(), 1, 0]) + Clip.stamp(d))
+                    case .live: fresh(); playing = false; command(0x2345, Data([use, quality(), 1, 0]))
+                    case .sharp: fresh(); command(0x1311, Data(be32: UInt32(quality())) + Data(be32: UInt32(use)))
+                    }
+                }
                 for (i, w) in waiting where now.timeIntervalSince(w.1) > 0.4 {
                     if w.2 > 15 { waiting[i] = nil } else { waiting[i] = (w.0, now, w.2 + 1); s.send(w.0, peer) }
                 }
@@ -101,23 +129,36 @@ final class Link {
                 if d[1] == Wire.ready { s.send(Wire.message(Wire.readyAck), p) }
                 if !open {
                     peer = p; open = true; lastVideo = Date()
-                    command(4881, Data(be32: 1) + Data(be32: 1)); command(9029, Data([1, 1, 1, 0])); command(768, Data(count: 8))
+                    command(0x1311, Data(be32: UInt32(quality())) + Data(be32: 1)); command(0x2345, Data([1, quality(), 1, 0])); command(0x300, Data(count: 8))
+                    command(Order.ask.code, Order.ask.payload)
                 }
             case Wire.alive: s.send(Wire.message(Wire.aliveAck), peer)
             case Wire.close: open = false; return false
             case Wire.ack where b.count >= 4:
-                for k in 0..<min(Int(b.u16(2)), (b.count - 4) / 2) { waiting[b.u16(4 + 2 * k)] = nil }
+                for k in 0..<min(Int(b.u16(2)), (b.count - 4) / 2) { waiting[UInt32(b[1]) << 16 | UInt32(b.u16(4 + 2 * k))] = nil }
             case Wire.data where b.count >= 4:
                 let ch = b[1], i = b.u16(2)
                 s.send(Wire.message(Wire.ack, Data([0xD1, ch]) + Data(be16: 1) + Data(be16: i)), peer)
                 for m in channels[ch, default: Channel()].take(i, b.cut(4, b.count)) {
                     switch ch {
-                    case 0: if m.count >= 12, m.u16(0) == 4882, m.u32(8) == 1 { return true }
+                    case 0:
+                        guard m.count >= 40 else { if m.count >= 12, m.u16(0) == 4882, m.u32(8) == 1 { return true }; break }
+                        if m.u16(0) == 4882, m.u32(8) == 1 { return true }
+                        let code = m.u16(0), said = m.cut(40, m.count)
+                        if Order.infoReplies.contains(code), let i = Info(said) {
+                            onInfo(i)
+                            if i.asleep { if !asleep { asleep = true; live = false; onState(.asleep) } }
+                            else if asleep { asleep = false; playing = false; fresh(); onState(.connecting); command(0x2345, Data([use, quality(), 1, 0])) }
+                        } else if code == 0x4001, said.count >= 4 { onSaved(said.u16(0) == 1 ? Int(said.u16(2)) : nil) }
+                        else if code == 0x2348 { onClips(Clip.list(said)) }
                     case 1: if let a = Media.audio(m) { onAudio(a) }
-                    case 2, 3:
+                    case 2, 3, 4, 5:
+                        guard playing == (ch > 3), m.count > 28 else { break }
+                        if m[5] == use, use > 1 { echoes = true } else if echoes { break }
                         lastVideo = Date()
-                        guard let f = Media.video(m, isKey: ch == 2, password: camera.password) else { break }
-                        for x in order.take(f) { if !live { live = true; onState(.live) }; onVideo(x) }
+                        if playing, m.u32(12) > moment { moment = m.u32(12); onMoment(Date(timeIntervalSince1970: Double(moment))) }
+                        guard let f = Media.video(m, isKey: ch % 2 == 0, password: camera.password) else { break }
+                        for x in order.take(f) { if !live, !asleep { live = true; onState(.live) }; onVideo(x) }
                     default: break
                     }
                 }

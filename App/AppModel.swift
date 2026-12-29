@@ -52,6 +52,18 @@ final class Feed {
     private(set) var state = LinkState.searching
     private(set) var recordingSince: Date?
     private(set) var turning: Turn?
+    /// What the camera last said about itself, with the change just asked for already shown.
+    private(set) var info: Info?
+    private(set) var talking = false
+    private(set) var voiceLevel: Float = 0
+    private(set) var places: [Place] = []
+    private(set) var saving = false
+    private(set) var clips: [Clip]?
+    /// The moment being watched from the memory card; nil while live.
+    private(set) var moment: Date?
+    var sharp = UserDefaults.standard.object(forKey: "sharp") as? Bool ?? true {
+        didSet { UserDefaults.standard.set(sharp, forKey: "sharp"); if recordingSince != nil { record() }; link?.sharpen(sharp) }
+    }
     var note: String?
     var hearing = false { didSet { feed.hear(hearing && awake) } }
     var swapped = UserDefaults.standard.bool(forKey: "swapped") { didSet { UserDefaults.standard.set(swapped, forKey: "swapped") } }
@@ -59,13 +71,19 @@ final class Feed {
     private var link: Link?
     private var awake = false
     private var fixed: (String, UInt16)?
+    @ObservationIgnored private var known: Info?
+    @ObservationIgnored private var asked = 0
+    @ObservationIgnored private var quiet = Date.distantPast
+    @ObservationIgnored private var snapshot: UIImage?
+    @ObservationIgnored private var newName = ""
+    @ObservationIgnored private var voice: Voice?
 
     init() {
         cameras = Vault.load()
         #if DEBUG
         if let d = UserDefaults.standard.string(forKey: "demo") {
             cameras = d == "signin" ? [] : [Camera(id: "TNPTEST-123456-ABCDE", name: "Living room", password: "demopassword123", key: "TESTKEY", encrypted: true)]
-            fixed = ("127.0.0.1", d == "lost" ? 9 : 32108)
+            fixed = ("127.0.0.1", d == "lost" ? 9 : d == "asleep" ? 32110 : d == "nocard" ? 32111 : 32108)
         }
         #endif
         let chosen = UserDefaults.standard.string(forKey: "camera")
@@ -80,7 +98,7 @@ final class Feed {
         UserDefaults.standard.set(c.id, forKey: "camera"); disconnect(); camera = c
         if awake { connect() }
     }
-    func signOut() { hearing = false; disconnect(); Vault.clear(); cameras = []; camera = nil }
+    func signOut() { hearing = false; disconnect(); Vault.clear(); PlaceBook.forgetAll(); places = []; cameras = []; camera = nil }
 
     func wake() { guard !awake else { return }; awake = true; connect(); if hearing { feed.hear(true) } }
     func sleep() { awake = false; disconnect(); feed.hear(false) }
@@ -88,24 +106,133 @@ final class Feed {
     private func connect() {
         guard let camera, link == nil else { return }
         state = .searching
-        let l = Link(camera: camera, fixed: fixed), feed = feed
+        let l = Link(camera: camera, fixed: fixed, sharp: sharp), feed = feed
         l.onVideo = { feed.video($0) }; l.onAudio = { feed.audio($0) }
         l.onState = { [weak self, weak l] s in Task { @MainActor in
             guard let self, let l, self.link === l else { return }
             self.state = s; UIApplication.shared.isIdleTimerDisabled = s == .live
-            if s != .live, self.recordingSince != nil { self.record() }
+            if s != .live { if self.recordingSince != nil { self.record() }; self.talk(false) }
+            if s == .searching { self.moment = nil }
+        } }
+        l.onInfo = { [weak self, weak l] i in Task { @MainActor in if let self, let l, self.link === l { self.learn(i) } } }
+        l.onSaved = { [weak self] n in Task { @MainActor in self?.saved(n) } }
+        l.onClips = { [weak self] c in Task { @MainActor in self?.clips = c } }
+        l.onMoment = { [weak self] d in Task { @MainActor in
+            guard let self, self.moment != nil else { return }
+            if let d { self.moment = d } else { self.goLive(); self.note = "That was the last recording" }
         } }
         l.onAddress = { [weak self] a in Task { @MainActor in self?.remember(a, camera.id) } }
         link = l; l.start()
     }
     private func disconnect() {
         if recordingSince != nil { record() }
+        talk(false); moment = nil; clips = nil; info = nil; known = nil; saving = false
         turning = nil; link?.stop(); link = nil; UIApplication.shared.isIdleTimerDisabled = false
     }
     private func remember(_ a: String, _ id: String) {
         guard fixed == nil, let i = cameras.firstIndex(where: { $0.id == id }), cameras[i].lastAddress != a else { return }
         cameras[i].lastAddress = a; if camera?.id == id { camera = cameras[i] }; try? Vault.save(cameras)
     }
+
+    // MARK: Settings
+
+    private func learn(_ i: Info) {
+        asked += 1; known = i
+        guard Date() > quiet || info == nil else { return }     // an answer to an earlier tap must not undo the latest one
+        info = i
+        places = i.places.map { Place(id: $0, name: PlaceBook.name(camera?.id ?? "", $0)) }
+    }
+    /// Shows the change at once, sends it, then checks what the camera really did.
+    func change(_ o: Order, _ edit: (inout Info) -> Void) {
+        guard var i = info, let link else { return }
+        edit(&i); info = i; asked += 1; quiet = Date() + 1; let mine = asked
+        link.send(o); UISelectionFeedbackGenerator().selectionChanged()
+        Task {
+            try? await Task.sleep(for: .seconds(1.2)); self.link?.send(.ask)
+            try? await Task.sleep(for: .seconds(4))
+            guard asked == mine, self.link === link, let k = known else { return }
+            info = k; note = "The camera didn't answer, so nothing was changed"
+        }
+    }
+    func send(_ o: Order) { link?.send(o) }
+    func restart() { link?.send(.restart); note = "The camera is restarting. It will be back in about a minute." }
+
+    // MARK: Saved places
+
+    func savePlace(_ name: String) {
+        guard !saving, state == .live else { return }
+        saving = true; newName = name; snapshot = feed.photo(); link?.send(.savePlace)
+        Task { try? await Task.sleep(for: .seconds(6)); if saving { saved(nil) } }
+    }
+    private func saved(_ n: Int?) {
+        guard saving, let camera else { return }
+        saving = false
+        guard let n else { note = "The camera couldn't save this view. It can keep up to 8."; return }
+        PlaceBook.keep(camera.id, n, name: newName, picture: snapshot)
+        withAnimation(.snappy) { places = (places.filter { $0.id != n } + [Place(id: n, name: newName)]).sorted { $0.id < $1.id } }
+        link?.send(.ask)
+    }
+    func go(_ p: Place) { link?.send(.goPlace(p.id)); UIImpactFeedbackGenerator(style: .soft).impactOccurred() }
+    func rename(_ p: Place, _ name: String) {
+        guard let camera, let i = places.firstIndex(of: p) else { return }
+        PlaceBook.keep(camera.id, p.id, name: name, picture: nil); places[i].name = name
+    }
+    func remove(_ p: Place) {
+        guard let camera else { return }
+        PlaceBook.forget(camera.id, p.id); withAnimation(.snappy) { places.removeAll { $0.id == p.id } }
+        link?.send(.dropPlace(p.id)); Task { try? await Task.sleep(for: .seconds(1)); link?.send(.ask) }
+    }
+    func picture(_ p: Place) -> UIImage? { camera.flatMap { PlaceBook.picture($0.id, p.id) } }
+
+    // MARK: The memory card
+
+    func loadClips() { link?.send(.clips) }
+    /// Plays from this moment, or from the next recording after it.
+    func play(_ d: Date) {
+        guard let all = clips, let last = all.last else { return }
+        let c = all.first { $0.end > d + 2 } ?? last
+        if recordingSince != nil { record() }
+        talk(false); moment = max(d, c.start); link?.play(max(d, c.start))
+    }
+    func skip(_ forward: Bool) {
+        guard let all = clips, let now = moment ?? all.last?.end else { return }
+        if forward { if let c = all.first(where: { $0.start > now }) { play(c.start) } else { note = "This is the newest recording" } }
+        else if let c = all.last(where: { $0.start < now - 4 }) { play(c.start) } else { note = "This is the oldest recording" }
+    }
+    func goLive() {
+        guard moment != nil else { return }
+        if recordingSince != nil { record() }
+        moment = nil; link?.goLive()
+    }
+
+    // MARK: Talking
+
+    func talk(_ on: Bool) {
+        guard on != talking else { return }
+        guard on else {
+            talking = false; voiceLevel = 0; voice?.stop(); voice = nil; link?.send(.hush); feed.hear(hearing && awake); return
+        }
+        guard state == .live, moment == nil else { return }
+        #if DEBUG
+        if UserDefaults.standard.string(forKey: "demo") == "talk" { talking = true; voiceLevel = 0.6; return }
+        #endif
+        switch AVAudioApplication.shared.recordPermission {
+        case .granted: break
+        case .denied: note = "Lamha can't hear you. Turn on the microphone in Settings > Apps > Lamha."; return
+        default:
+            Task { note = await AVAudioApplication.requestRecordPermission() ? "Now press the microphone again to talk" : "Lamha can't hear you without the microphone" }
+            return
+        }
+        feed.hear(false)
+        guard let v = Voice(), let link else { note = "The microphone isn't available"; feed.hear(hearing); return }
+        v.onPiece = { [weak link] d in link?.say(d) }
+        v.onLevel = { [weak self] l in Task { @MainActor in guard let self, self.talking else { return }; self.voiceLevel = l } }
+        link.send(.talk)
+        do { try v.start(); voice = v; talking = true; UIImpactFeedbackGenerator(style: .medium).impactOccurred() }
+        catch { link.send(.hush); feed.hear(hearing); note = "The microphone isn't available" }
+    }
+
+    // MARK: Turning, photos and videos
 
     func turn(_ t: Turn?) {
         guard t != turning else { return }
@@ -132,6 +259,54 @@ final class Feed {
             try? FileManager.default.removeItem(at: u)
         }
     }
+}
+
+struct Place: Identifiable, Equatable { let id: Int; var name: String }
+
+/// Names and small pictures of the saved places. They stay on this iPhone; the camera only knows numbers.
+enum PlaceBook {
+    private static let folder: URL = {
+        let u = URL.applicationSupportDirectory.appending(path: "places"); try? FileManager.default.createDirectory(at: u, withIntermediateDirectories: true); return u
+    }()
+    private static func names(_ cam: String) -> [String: String] { UserDefaults.standard.dictionary(forKey: "places." + cam) as? [String: String] ?? [:] }
+    private static func file(_ cam: String, _ n: Int) -> URL { folder.appending(path: "\(cam)-\(n).jpg") }
+    static func name(_ cam: String, _ n: Int) -> String { names(cam)["\(n)"] ?? "Place \(n)" }
+    static func picture(_ cam: String, _ n: Int) -> UIImage? { UIImage(contentsOfFile: file(cam, n).path) }
+    static func keep(_ cam: String, _ n: Int, name: String, picture: UIImage?) {
+        var all = names(cam); all["\(n)"] = name; UserDefaults.standard.set(all, forKey: "places." + cam)
+        guard let p = picture else { return }
+        let size = CGSize(width: 480, height: 480 * p.size.height / max(p.size.width, 1)), plain = UIGraphicsImageRendererFormat(); plain.scale = 1
+        let small = UIGraphicsImageRenderer(size: size, format: plain).jpegData(withCompressionQuality: 0.8) { _ in p.draw(in: CGRect(origin: .zero, size: size)) }
+        try? small.write(to: file(cam, n), options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
+    }
+    static func forget(_ cam: String, _ n: Int) {
+        var all = names(cam); all["\(n)"] = nil; UserDefaults.standard.set(all, forKey: "places." + cam); try? FileManager.default.removeItem(at: file(cam, n))
+    }
+    static func forgetAll() {
+        for k in UserDefaults.standard.dictionaryRepresentation().keys where k.hasPrefix("places.") { UserDefaults.standard.removeObject(forKey: k) }
+        for u in (try? FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil)) ?? [] { try? FileManager.default.removeItem(at: u) }
+    }
+}
+
+/// The iPhone's microphone, while the user is talking.
+final class Voice {
+    var onPiece: (Data) -> Void = { _ in }
+    var onLevel: (Float) -> Void = { _ in }
+    private let engine = AVAudioEngine(), coder: VoiceCoder
+    init?() { guard let c = VoiceCoder() else { return nil }; coder = c }
+    func start() throws {
+        let s = AVAudioSession.sharedInstance()
+        try s.setCategory(.playAndRecord, mode: .default, options: [.defaultToSpeaker, .mixWithOthers]); try s.setActive(true)
+        let i = engine.inputNode, f = i.outputFormat(forBus: 0)
+        guard f.sampleRate > 0, f.channelCount > 0 else { throw CocoaError(.featureUnsupported) }
+        i.installTap(onBus: 0, bufferSize: 2048, format: f) { [weak self] b, _ in
+            guard let self else { return }
+            for p in self.coder.take(b) { self.onPiece(p) }
+            self.onLevel(self.coder.level)
+        }
+        engine.prepare(); try engine.start()
+    }
+    func stop() { engine.inputNode.removeTap(onBus: 0); engine.stop() }
 }
 
 enum Album {

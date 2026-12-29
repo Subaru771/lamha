@@ -131,3 +131,46 @@ final class Sound {
         p.scheduleBuffer(b) { [weak self] in guard let self else { return }; self.lock.withLock { self.queued -= 1 } }
     }
 }
+
+/// Turns microphone sound into the small AAC pieces the camera plays.
+final class VoiceCoder {
+    private let pcm = AVAudioFormat(commonFormat: .pcmFormatInt16, sampleRate: 16000, channels: 1, interleaved: true)!
+    private let aac: AVAudioFormat, squeeze: AVAudioConverter
+    private var resample: AVAudioConverter?, held: [Int16] = []
+    /// How loud the last piece was, from 0 to 1.
+    private(set) var level: Float = 0
+    init?() {
+        guard let f = AVAudioFormat(settings: [AVFormatIDKey: kAudioFormatMPEG4AAC, AVSampleRateKey: 16000, AVNumberOfChannelsKey: 1]),
+              let c = AVAudioConverter(from: pcm, to: f) else { return nil }
+        aac = f; squeeze = c; c.bitRate = 32000
+    }
+    func take(_ b: AVAudioPCMBuffer) -> [Data] {
+        if resample?.inputFormat != b.format { resample = AVAudioConverter(from: b.format, to: pcm); resample?.downmix = true }
+        let room = AVAudioFrameCount(Double(b.frameLength) * 16000 / b.format.sampleRate) + 64
+        guard let r = resample, let o = AVAudioPCMBuffer(pcmFormat: pcm, frameCapacity: room) else { return [] }
+        var given = false, err: NSError?
+        r.convert(to: o, error: &err) { _, s in if given { s.pointee = .noDataNow; return nil }; given = true; s.pointee = .haveData; return b }
+        guard err == nil, let p = o.int16ChannelData else { return [] }
+        held += UnsafeBufferPointer(start: p[0], count: Int(o.frameLength))
+        var out: [Data] = []
+        while held.count >= 1024 { out += piece(Array(held.prefix(1024))); held.removeFirst(1024) }
+        return out
+    }
+    private func piece(_ x: [Int16]) -> [Data] {
+        level = min(1, Float(x.reduce(0.0) { $0 + Double($1) * Double($1) } / 1024).squareRoot() / 6000)
+        guard let i = AVAudioPCMBuffer(pcmFormat: pcm, frameCapacity: 1024) else { return [] }
+        i.frameLength = 1024; x.withUnsafeBufferPointer { i.int16ChannelData![0].update(from: $0.baseAddress!, count: 1024) }
+        let o = AVAudioCompressedBuffer(format: aac, packetCapacity: 4, maximumPacketSize: max(squeeze.maximumOutputPacketSize, 768))
+        var given = false, err: NSError?
+        squeeze.convert(to: o, error: &err) { _, s in if given { s.pointee = .noDataNow; return nil }; given = true; s.pointee = .haveData; return i }
+        guard err == nil, let d = o.packetDescriptions else { return [] }
+        return (0..<Int(o.packetCount)).compactMap { k in
+            let n = Int(d[k].mDataByteSize); guard n > 0, n < 960 else { return nil }
+            return VoiceCoder.wrap(Data(bytes: o.data + Int(d[k].mStartOffset), count: n))
+        }
+    }
+    static func wrap(_ d: Data) -> Data {
+        let n = d.count + 7
+        return Data([0xFF, 0xF1, 0x60, 0x40 | UInt8(n >> 11), UInt8(n >> 3 & 255), UInt8(n & 7) << 5 | 0x1F, 0xFC]) + d
+    }
+}

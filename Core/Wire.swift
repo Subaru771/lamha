@@ -85,6 +85,13 @@ enum Wire {
         Data([1, 3]) + Data(be16: 0) + Data(be32: UInt32(40 + payload.count)) + Data(be16: code) + Data(be16: number)
             + Data(be16: 0) + Data(be16: UInt16(payload.count)) + proof(camera, nonce: nonce()) + payload
     }
+    /// The camera ignores sound whose time is zero.
+    static func voice(_ aac: Data, number: UInt32) -> Data {
+        var d = Data([1, 2, 0, 0]); d += Data(be32: UInt32(24 + aac.count))
+        d += Data([0, 138, 2, 0, 0, 0]); d += Data(be16: UInt16(truncatingIfNeeded: number)); d += Data(count: 4)
+        d += Data(be32: (number &* 64) | 1); d += Data(count: 8)
+        return d + aac
+    }
 }
 
 /// Puts one channel's packets back in order and cuts them into whole messages.
@@ -142,15 +149,16 @@ enum Media {
 
 /// Full pictures and changes arrive on two channels; this joins them in the right order.
 struct Sequencer {
-    private var next: UInt16?, held: [UInt16: Frame] = [:]
+    private var next: UInt16?, held: [UInt16: Frame] = [:], misses = 0
     mutating func take(_ f: Frame) -> [Frame] {
         if next == nil {
             held[f.number] = f
             guard f.isKey else { if held.count > 40 { held.removeAll() }; return [] }
             next = f.number; held = held.filter { $0.key &- f.number < 32768 }
         } else if f.number &- next! < 32768 { held[f.number] = f }
-        else if f.isKey, next! &- f.number > 300 { next = f.number; held = [f.number: f] }
-        else { return [] }
+        else if f.isKey, next! &- f.number > 300 || misses > 15 { next = f.number; held = [f.number: f] }
+        else { misses += 1; return [] }
+        misses = 0
         if held.count > 12 { next = held.keys.min { $0 &- next! < $1 &- next! } }
         var out: [Frame] = []
         while let n = next, let g = held.removeValue(forKey: n) { out.append(g); next = n &+ 1 }
