@@ -52,22 +52,17 @@ final class Decoder {
     }
 }
 
-/// Saves the camera's own video and sound into an MP4, without lowering quality.
+/// Saves the camera's own video, unchanged, and its sound into an MP4.
 final class Recorder {
     let url: URL
     private let writer: AVAssetWriter, video: AVAssetWriterInput, sound: AVAssetWriterInput
     private var started = false, soundTime = CMTime.zero
-    static let soundFormat: CMAudioFormatDescription = {
-        var a = Sound.asbd, f: CMAudioFormatDescription?
-        let cookie: [UInt8] = [0x14, 0x08]   // AAC-LC, 16 kHz, one channel
-        CMAudioFormatDescriptionCreate(allocator: nil, asbd: &a, layoutSize: 0, layout: nil, magicCookieSize: 2, magicCookie: cookie, extensions: nil, formatDescriptionOut: &f)
-        return f!
-    }()
+    private let ears = Sound()
     init(format: CMVideoFormatDescription) throws {
         url = FileManager.default.temporaryDirectory.appendingPathComponent("Lamha-\(UUID().uuidString).mp4")
         writer = try AVAssetWriter(outputURL: url, fileType: .mp4)
         video = AVAssetWriterInput(mediaType: .video, outputSettings: nil, sourceFormatHint: format)
-        sound = AVAssetWriterInput(mediaType: .audio, outputSettings: nil, sourceFormatHint: Recorder.soundFormat)
+        sound = AVAssetWriterInput(mediaType: .audio, outputSettings: [AVFormatIDKey: kAudioFormatMPEG4AAC, AVSampleRateKey: 16000, AVNumberOfChannelsKey: 1, AVEncoderBitRateKey: 32000])
         for i in [video, sound] { i.expectsMediaDataInRealTime = true; writer.add(i) }
         guard writer.startWriting() else { throw writer.error ?? CocoaError(.fileWriteUnknown) }
     }
@@ -79,17 +74,15 @@ final class Recorder {
         if video.isReadyForMoreMediaData { video.append(s) }
     }
     func add(sound d: Data) {
-        guard started, sound.isReadyForMoreMediaData, let s = Recorder.packet(d, at: soundTime) else { return }
-        sound.append(s); soundTime = soundTime + CMTime(value: 1024, timescale: 16000)
+        guard started, let b = ears?.decode(d), sound.isReadyForMoreMediaData, let s = Recorder.packet(b, at: soundTime) else { return }
+        if sound.append(s) { soundTime = soundTime + CMTime(value: CMTimeValue(b.frameLength), timescale: 16000) }
     }
-    private static func packet(_ d: Data, at t: CMTime) -> CMSampleBuffer? {
-        var block: CMBlockBuffer?, s: CMSampleBuffer?
-        guard CMBlockBufferCreateWithMemoryBlock(allocator: nil, memoryBlock: nil, blockLength: d.count, blockAllocator: nil, customBlockSource: nil,
-            offsetToData: 0, dataLength: d.count, flags: kCMBlockBufferAssureMemoryNowFlag, blockBufferOut: &block) == noErr, let block else { return nil }
-        d.withUnsafeBytes { _ = CMBlockBufferReplaceDataBytes(with: $0.baseAddress!, blockBuffer: block, offsetIntoDestination: 0, dataLength: d.count) }
-        var p = AudioStreamPacketDescription(mStartOffset: 0, mVariableFramesInPacket: 0, mDataByteSize: UInt32(d.count))
-        CMAudioSampleBufferCreateReadyWithPacketDescriptions(allocator: nil, dataBuffer: block, formatDescription: soundFormat, sampleCount: 1,
-            presentationTimeStamp: t, packetDescriptions: &p, sampleBufferOut: &s)
+    private static func packet(_ b: AVAudioPCMBuffer, at t: CMTime) -> CMSampleBuffer? {
+        var s: CMSampleBuffer?
+        var time = CMSampleTimingInfo(duration: CMTime(value: 1, timescale: 16000), presentationTimeStamp: t, decodeTimeStamp: .invalid)
+        guard CMSampleBufferCreate(allocator: nil, dataBuffer: nil, dataReady: false, makeDataReadyCallback: nil, refcon: nil, formatDescription: b.format.formatDescription,
+                sampleCount: CMItemCount(b.frameLength), sampleTimingEntryCount: 1, sampleTimingArray: &time, sampleSizeEntryCount: 0, sampleSizeArray: nil, sampleBufferOut: &s) == noErr, let s,
+              CMSampleBufferSetDataBufferFromAudioBufferList(s, blockBufferAllocator: nil, blockBufferMemoryAllocator: nil, flags: 0, bufferList: b.audioBufferList) == noErr else { return nil }
         return s
     }
     func finish() async -> URL? {

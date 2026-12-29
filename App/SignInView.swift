@@ -2,7 +2,10 @@ import SwiftUI
 
 struct SignInView: View {
     @Environment(AppModel.self) private var model
-    @State private var email = "", password = "", busy = false, problem: String?
+    @State private var email = ""
+    @State private var password = ""
+    @State private var busy = false
+    @State private var problem: String?
     @FocusState private var field: Int?
 
     var body: some View {

@@ -56,7 +56,9 @@ final class Feed {
     var hearing = false { didSet { feed.hear(hearing && awake) } }
     var swapped = UserDefaults.standard.bool(forKey: "swapped") { didSet { UserDefaults.standard.set(swapped, forKey: "swapped") } }
     let feed = Feed()
-    private var link: Link?, awake = false, fixed: (String, UInt16)?
+    private var link: Link?
+    private var awake = false
+    private var fixed: (String, UInt16)?
 
     init() {
         cameras = Vault.load()

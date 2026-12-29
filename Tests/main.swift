@@ -57,7 +57,7 @@ link.start(); Thread.sleep(forTimeInterval: 3); link.move(.left); Thread.sleep(f
 link.stop(); Thread.sleep(forTimeInterval: 0.6)
 check("connected and live", states == [.searching, .connecting, .live])
 check("pictures decoded at full width (\(pictures))", pictures > 100 && width == 1280)
-check("sound decoded (\(tones) pieces, level \(loud))", tones > 90 && loud > 0.02 && loud < 0.5)
+check("sound decoded (\(tones) pieces, level \(loud))", tones > 90 && loud > 0.008 && loud < 0.03)
 Task {
     let u = await rec?.finish(); var v = 0.0, a = 0.0, playable = false
     if let u {

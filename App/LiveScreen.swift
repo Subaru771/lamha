@@ -16,7 +16,8 @@ struct Screen: UIViewRepresentable {
 struct LiveScreen: View {
     @Environment(AppModel.self) private var model
     @Environment(\.verticalSizeClass) private var height
-    @State private var settings = false, controls = true
+    @State private var settings = false
+    @State private var controls = true
     private var wide: Bool { height == .compact }
 
     var body: some View {
@@ -91,7 +92,10 @@ struct Status: View {
 struct Picture: View {
     let rounded: Bool
     @Environment(AppModel.self) private var model
-    @State private var zoom: CGFloat = 1, pinch: CGFloat = 1, shift = CGSize.zero, drag = CGSize.zero
+    @State private var zoom: CGFloat = 1
+    @State private var pinch: CGFloat = 1
+    @State private var shift = CGSize.zero
+    @State private var drag = CGSize.zero
     private var scale: CGFloat { min(max(zoom * pinch, 1), 5) }
 
     var body: some View {
