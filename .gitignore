@@ -10,3 +10,6 @@ App/Info.plist
 __pycache__/
 tools/first_picture.py
 pictures/
+tools/alerts_check.py
+tools/alerts_setup.py
+alerts/
