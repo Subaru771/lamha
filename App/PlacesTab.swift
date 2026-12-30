@@ -9,23 +9,28 @@ struct PlacesTab: View {
     @State private var going: Int?
 
     var body: some View {
-        if let info = model.info {
+        if model.info != nil {
             ScrollView {
                 VStack(alignment: .leading, spacing: 20) {
-                    LazyVGrid(columns: [GridItem(.flexible(), spacing: 12), GridItem(.flexible(), spacing: 12)], spacing: 12) {
-                        ForEach(model.places) { tile($0) }
-                        if model.places.count < 8 { add }
+                    // A camera that can't save views never answers, so the tiles only show where some exist.
+                    if !model.places.isEmpty {
+                        LazyVGrid(columns: [GridItem(.flexible(), spacing: 12), GridItem(.flexible(), spacing: 12)], spacing: 12) {
+                            ForEach(model.places) { tile($0) }
+                            if model.places.count < 8 { add }
+                        }
                     }
                     Card(title: "On its own") {
                         Switch(icon: "figure.walk", title: "Follow movement", detail: "Turns to keep what moves in view", value: \.following, order: Order.following)
                         Rule()
-                        Switch(icon: "arrow.triangle.2.circlepath", title: "Patrol", detail: info.patrolsAround ? "Looks all the way around" : "Visits your saved places", value: \.patrolling, order: Order.patrolling)
-                        if info.patrolling { patrol(info).transition(.opacity.combined(with: .move(edge: .top))) }
+                        Line(icon: "arrow.triangle.2.circlepath", title: "Patrol", detail: "Looks left and right while Lamha is open") {
+                            Toggle("Patrol", isOn: Binding(get: { model.patrolling }, set: { model.patrol($0) })).labelsHidden().tint(Look.accent)
+                        }
+                        if model.patrolling { patrol.transition(.opacity.combined(with: .move(edge: .top))) }
                         Rule()
-                        Line(icon: "scope", title: "Look straight ahead") { Button("Centre") { going = nil; model.send(.centre) }.buttonStyle(.bordered).tint(Look.accent) }
+                        Line(icon: "scope", title: "Look straight ahead") { Button("Centre") { going = nil; model.patrol(false); model.send(.centre) }.buttonStyle(.bordered).tint(Look.accent) }
                     }
                 }
-                .padding(16).animation(.snappy, value: info.patrolling)
+                .padding(16).animation(.snappy, value: model.patrolling)
             }
             .scrollIndicators(.hidden).disabled(model.state != .live).opacity(model.state == .live ? 1 : 0.5)
             .alert("Name this view", isPresented: $naming) {
@@ -43,7 +48,7 @@ struct PlacesTab: View {
     private func clean(_ s: String, _ other: String) -> String { let t = s.trimmingCharacters(in: .whitespacesAndNewlines); return t.isEmpty ? other : String(t.prefix(30)) }
 
     private func tile(_ p: Place) -> some View {
-        Button { going = p.id; model.go(p) } label: {
+        Button { going = p.id; model.patrol(false); model.go(p) } label: {
             Color(white: 0.16).aspectRatio(16 / 10, contentMode: .fit)
                 .overlay { if let i = model.picture(p) { Image(uiImage: i).resizable().scaledToFill() } else { Image(systemName: "mappin.and.ellipse").font(.title).foregroundStyle(.white.opacity(0.5)) } }
                 .overlay(alignment: .bottomLeading) {
@@ -77,21 +82,14 @@ struct PlacesTab: View {
         }
         .buttonStyle(Press()).disabled(model.saving)
     }
-    @ViewBuilder private func patrol(_ i: Info) -> some View {
-        VStack(alignment: .leading, spacing: 10) {
-            Picker("Route", selection: Binding(get: { model.info?.patrolsAround ?? true }, set: { v in route(v, model.info?.patrolStay ?? 10) })) {
-                Text("All around").tag(true); Text("Saved places").tag(false)
+    private var patrol: some View {
+        HStack {
+            Text("Stay at each stop").font(.subheadline).foregroundStyle(Look.ink); Spacer()
+            Picker("Stay at each stop", selection: Binding(get: { model.patrolStay }, set: { model.patrolStay = $0 })) {
+                ForEach([5, 10, 15, 30, 60], id: \.self) { Text("\($0) seconds").tag($0) }
             }
-            .pickerStyle(.segmented)
-            HStack {
-                Text("Stay at each stop").font(.subheadline).foregroundStyle(Look.ink); Spacer()
-                Picker("Stay at each stop", selection: Binding(get: { model.info?.patrolStay ?? 10 }, set: { v in route(model.info?.patrolsAround ?? true, v) })) {
-                    ForEach(Array(Set([5, 10, 15, 30, 60, i.patrolStay])).sorted(), id: \.self) { Text("\($0) seconds").tag($0) }
-                }
-                .labelsHidden().tint(Look.accent)
-            }
+            .labelsHidden().tint(Look.accent)
         }
         .padding(.leading, 46).padding(.bottom, 10)
     }
-    private func route(_ around: Bool, _ stay: Int) { model.change(.patrol(around: around, stay: stay)) { $0.patrolsAround = around; $0.patrolStay = stay } }
 }

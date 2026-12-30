@@ -14,8 +14,10 @@ struct Info: Equatable {
     var card: Card {
         switch raw[2] { case 0: return .good; case 1: return .slow; case 2: return .needsFormat; case 3: return .broken; case 4: return .tooSmall; case 6: return .formatting; default: return .missing }
     }
-    var cardSize: Int { int(40) }       // megabytes
-    var cardFree: Int { int(44) }
+    // Megabytes. Some cameras count in kilobytes, which would make a 32 GB card look like 30 terabytes.
+    private var cardUnit: Int { int(40) > 4_000_000 ? 1024 : 1 }
+    var cardSize: Int { int(40) / cardUnit }
+    var cardFree: Int { int(44) / cardUnit }
     var night: Night { get { Night(rawValue: raw[10]) ?? .auto } set { raw[10] = newValue.rawValue } }
     /// 0 is the most sensitive, 2 the least.
     var sensitivity: Int { get { min(Int(raw[11]), 2) } set { raw[11] = UInt8(clamping: newValue) } }

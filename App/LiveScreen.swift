@@ -76,10 +76,11 @@ struct LiveScreen: View {
     #if DEBUG
     private func demo() async {
         guard let d = UserDefaults.standard.string(forKey: "demo") else { return }
-        switch d { case "settings": settings = true; case "places": tab = .places; case "history", "nocard": tab = .history; case "camera", "camera2": tab = .camera; default: break }
+        switch d { case "settings": settings = true; case "places", "auto": tab = .places; case "history", "nocard": tab = .history; case "camera", "camera2": tab = .camera; default: break }
         try? await Task.sleep(for: .seconds(3))
         if d == "turn" { model.record(); model.turn(.right) }
         if d == "talk" { model.talk(true) }
+        if d == "auto" { model.patrol(true) }
         if d == "history", let c = model.clips?.dropLast(2).last { model.play(c.start + 60) }
         if d == "places", let id = model.camera?.id, let p = model.feed.photo()?.cgImage {
             for (n, name, r) in [(1, "Window", CGRect(x: 40, y: 20, width: 640, height: 360)), (2, "Sofa", CGRect(x: 440, y: 300, width: 700, height: 394)), (3, "Lamp", CGRect(x: 760, y: 60, width: 520, height: 292))] {

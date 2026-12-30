@@ -3,6 +3,13 @@ import Foundation
 enum LinkState: Equatable { case searching, connecting, live, asleep, renewing, notFound, refused, noNetwork }
 enum Turn: UInt32 { case up = 1, down, left, right }
 
+/// Lamha's own patrol, for cameras that accept the built-in one but never move. It sweeps to one side,
+/// across to the other and back to the middle.
+enum Patrol {
+    static let reach = 3, seconds = 1.0
+    static func way(_ step: Int) -> Turn { (reach..<3 * reach).contains(step % (4 * reach)) ? .left : .right }
+}
+
 /// Talks to the camera on its own thread, and keeps trying until stopped.
 final class Link {
     var onState: (LinkState) -> Void = { _ in }

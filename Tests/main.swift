@@ -100,6 +100,10 @@ for p in pieces { if let a = Media.audio(Data(count: 24) + p), let b = ear?.deco
 check("voice becomes clean sound (\(pieces.count) pieces, level \(heard))", pieces.count > 58 && pieces.allSatisfy { $0.count < 960 } && heard > 0.2 && heard < 0.45)
 
 var infos: [Info] = [], saved: [Int?] = [], clips: [Clip] = [], moments: [Date?] = [], visit: [LinkState] = [], shown = 0
+var at = 0, far: [Int] = []; for n in 0..<24 { at += Patrol.way(n) == .right ? 1 : -1; far.append(at) }
+check("patrol looks both ways and comes back", far.max() == 3 && far.min() == -3 && far[11] == 0 && far[23] == 0)
+var big = [UInt8](repeating: 0, count: 100); big.replaceSubrange(40..<48, with: [0x01, 0xD6, 0xAF, 0x00, 0x01, 0xD6, 0x98, 0x10])
+check("a card counted in kilobytes reads right", Info(Data(big)).map { $0.cardSize == 30123 && $0.cardFree == 30118 } == true)
 let all = Link(camera: good, fixed: ("127.0.0.1", 32108))
 all.onState = { s in lk.withLock { visit.append(s) } }; all.onInfo = { i in lk.withLock { infos.append(i) } }; all.onSaved = { n in lk.withLock { saved.append(n) } }
 all.onClips = { c in lk.withLock { clips = c } }; all.onMoment = { m in lk.withLock { moments.append(m) } }; all.onVideo = { _ in lk.withLock { shown += 1 } }

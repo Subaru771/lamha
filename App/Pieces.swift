@@ -1,10 +1,10 @@
 import SwiftUI
 
 enum Tab: String, CaseIterable, Identifiable {
-    case move = "Move", places = "Places", history = "History", camera = "Camera"
+    case move = "Move", places = "Auto", history = "History", camera = "Camera"
     var id: Self { self }
     var icon: String {
-        switch self { case .move: return "arrow.up.and.down.and.arrow.left.and.right"; case .places: return "mappin.and.ellipse"; case .history: return "clock.arrow.circlepath"; case .camera: return "slider.horizontal.3" }
+        switch self { case .move: return "arrow.up.and.down.and.arrow.left.and.right"; case .places: return "arrow.triangle.2.circlepath"; case .history: return "clock.arrow.circlepath"; case .camera: return "slider.horizontal.3" }
     }
 }
 

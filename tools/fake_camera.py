@@ -11,7 +11,7 @@ while o<len(raw):
 info=bytearray(344)
 for k,v in {0:9,8:253,9:1,10:1,11:1,15:1,16:80,20:20,21:1,22:1,25:1,26:1,53:1,56:3,60:1,61:2,62:3,70:1,75:10,79:10,85:1,86:81,87:128,88:1,89:80}.items():info[k]=v
 info[40:48]=struct.pack(">II",30436,18220)
-if MODE=="nocard":info[2]=5;info[40:48]=bytes(8)
+if MODE=="nocard":info[2]=5;info[40:48]=bytes(8);info[56]=0;info[60:63]=bytes(3)
 if MODE=="asleep":info[48]=1
 u=lambda t:datetime.datetime.fromtimestamp(t,datetime.timezone.utc)
 stamp=lambda t:struct.pack(">H6B",u(t).year,u(t).month,u(t).day,u(t).isoweekday()%7,u(t).hour,u(t).minute,u(t).second)

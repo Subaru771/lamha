@@ -1,6 +1,6 @@
 # Lamha
 An iPhone app that shows a YI IoT (TNP type) camera directly over home Wi-Fi: live picture, two-way sound, turning,
-saved places, patrol, recordings on the memory card, and the camera's own settings.
+saved places, a patrol that runs while the app is open, recordings on the memory card, and the camera's own settings.
 You sign in to YI once so the app can learn your camera's own keys. Your password is not saved (a sign-in key stays in the iPhone's keychain, because a camera
 changes its password when it restarts), and video never goes through a server.
 

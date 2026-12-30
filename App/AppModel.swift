@@ -52,6 +52,9 @@ final class Feed {
     private(set) var state = LinkState.searching
     private(set) var recordingSince: Date?
     private(set) var turning: Turn?
+    private(set) var patrolling = false
+    var patrolStay = UserDefaults.standard.object(forKey: "patrolStay") as? Int ?? 10 { didSet { UserDefaults.standard.set(patrolStay, forKey: "patrolStay") } }
+    @ObservationIgnored private var rounds: Task<Void, Never>?
     /// What the camera last said about itself, with the change just asked for already shown.
     private(set) var info: Info?
     private(set) var talking = false
@@ -83,7 +86,7 @@ final class Feed {
         #if DEBUG
         if let d = UserDefaults.standard.string(forKey: "demo") {
             cameras = d == "signin" ? [] : [Camera(id: "TNPTEST-123456-ABCDE", name: "Living room", password: "demopassword123", key: "TESTKEY", encrypted: true)]
-            fixed = ("127.0.0.1", d == "lost" ? 9 : d == "asleep" ? 32110 : d == "nocard" ? 32111 : 32108)
+            fixed = ("127.0.0.1", d == "lost" ? 9 : d == "asleep" ? 32110 : d == "nocard" || d == "auto" ? 32111 : 32108)
         }
         #endif
         let chosen = UserDefaults.standard.string(forKey: "camera")
@@ -114,13 +117,13 @@ final class Feed {
         }
     }
     func choose(_ c: Camera) {
-        UserDefaults.standard.set(c.id, forKey: "camera"); disconnect(); camera = c
+        UserDefaults.standard.set(c.id, forKey: "camera"); patrol(false); disconnect(); camera = c
         if awake { connect() }
     }
-    func signOut() { hearing = false; disconnect(); Vault.clear(); PlaceBook.forgetAll(); places = []; cameras = []; camera = nil }
+    func signOut() { patrol(false); hearing = false; disconnect(); Vault.clear(); PlaceBook.forgetAll(); places = []; cameras = []; camera = nil }
 
     func wake() { guard !awake else { return }; awake = true; connect(); if hearing { feed.hear(true) } }
-    func sleep() { awake = false; disconnect(); feed.hear(false) }
+    func sleep() { patrol(false); awake = false; disconnect(); feed.hear(false) }
 
     private func connect() {
         guard let camera, link == nil else { return }
@@ -255,11 +258,34 @@ final class Feed {
     // MARK: Turning, photos and videos
 
     func turn(_ t: Turn?) {
+        if t != nil, patrolling { patrol(false) }
         guard t != turning else { return }
+        swing(t); if t != nil { UIImpactFeedbackGenerator(style: .soft).impactOccurred() }
+    }
+    private func swing(_ t: Turn?) {
         turning = t
         guard let t else { link?.halt(); return }
-        let real: Turn = swapped ? (t == .left ? .right : t == .right ? .left : t) : t
-        link?.move(real); UIImpactFeedbackGenerator(style: .soft).impactOccurred()
+        link?.move(swapped ? (t == .left ? .right : t == .right ? .left : t) : t)
+    }
+    /// Looks around for as long as Lamha is open. Turning by hand ends it.
+    func patrol(_ on: Bool) {
+        guard on != patrolling else { return }
+        patrolling = on; rounds?.cancel(); rounds = nil
+        guard on else { if turning != nil { swing(nil) }; return }
+        if info?.following == true { change(.following(false)) { $0.following = false } }
+        rounds = Task {
+            var step = 0
+            while !Task.isCancelled {
+                if info?.following == true { patrol(false); return }
+                if state == .live, moment == nil {
+                    swing(Patrol.way(step)); step += 1
+                    try? await Task.sleep(for: .seconds(Patrol.seconds))
+                    if Task.isCancelled { return }
+                    swing(nil)
+                }
+                try? await Task.sleep(for: .seconds(patrolStay))
+            }
+        }
     }
     func nudge(_ t: Turn) { turn(t); Task { try? await Task.sleep(for: .milliseconds(450)); turn(nil) } }
 

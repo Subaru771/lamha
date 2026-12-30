@@ -13,3 +13,5 @@ pictures/
 tools/alerts_check.py
 tools/alerts_setup.py
 alerts/
+tools/camera_try.py
+tools/camera_auto.py
