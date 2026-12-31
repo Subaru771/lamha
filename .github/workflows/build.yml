@@ -1,6 +1,6 @@
 # Tests, builds the unsigned install file and takes pictures. Results stay in private drafts.
 name: Lamha
-on: { push: { branches: [main] } }
+on: { push: { branches: [main] }, workflow_dispatch: {} }
 concurrency: { group: lamha, cancel-in-progress: true }
 permissions: { contents: write }
 env: { GH_TOKEN: '${{ github.token }}', TAG: 'test-${{ github.run_id }}' }
