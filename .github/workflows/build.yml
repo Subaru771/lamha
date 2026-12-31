@@ -27,7 +27,7 @@ jobs:
       - run: brew install xcodegen && xcodegen generate
       - name: Pictures
         run: |
-          mkdir -p pictures; python3 tools/fake_camera.py & python3 tools/fake_camera.py - 32110 asleep & python3 tools/fake_camera.py - 32111 nocard &
+          mkdir -p pictures; python3 tools/fake_relay.py & python3 tools/fake_camera.py & python3 tools/fake_camera.py - 32110 asleep & python3 tools/fake_camera.py - 32111 nocard &
           D="$(xcrun simctl list devices available | grep -m1 -oE 'iPhone [^(]*\([0-9A-F-]{36}\)' | grep -oE '[0-9A-F-]{36}')"
           xcrun simctl boot "$D"; xcrun simctl bootstatus "$D" -b
           xcodebuild -quiet -project Lamha.xcodeproj -scheme Lamha -configuration Debug -destination "id=$D" -derivedDataPath sim build
@@ -36,7 +36,7 @@ jobs:
           shot() { xcrun simctl terminate "$D" app.lamha.camera 2>/dev/null || true
             xcrun simctl launch "$D" app.lamha.camera -demo "$2"; sleep "${3:-7}"; xcrun simctl io "$D" screenshot "pictures/$1.png"; }
           shot 00-warm-up live 15; shot 01-signin signin; shot 02-live live; shot 03-turn turn 8; shot 04-talk talk; shot 05-places places 8; shot 06-history history 9
-          shot 07-camera camera; shot 08-camera-end camera2; shot 09-asleep asleep; shot 10-nocard nocard; shot 11-lost lost 13; shot 12-settings settings; shot 13-auto auto 5
+          shot 07-camera camera; shot 08-camera-end camera2; shot 09-asleep asleep; shot 10-nocard nocard; shot 11-lost lost 13; shot 12-settings settings; shot 13-auto auto 5; shot 14-away away 10; shot 15-away-settings awaysettings 6
           xcrun simctl ui "$D" appearance dark
           shot 20-dark-live live; shot 21-dark-places places 8; shot 22-dark-history history 9; shot 23-dark-camera camera; shot 24-dark-asleep asleep
       - run: |

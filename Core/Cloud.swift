@@ -59,7 +59,7 @@ enum Cloud {
             let did = text(t["DID"]).isEmpty ? uid : text(t["DID"]), e = ipc["p2p_encrypt"]
             let plain = (e as? Bool) == false || text(e).lowercased() == "false"
             let name = text(c["nickname"]).isEmpty ? text(c["name"]) : text(c["nickname"])
-            found.append(Camera(id: did, name: name.isEmpty ? "Camera" : name, password: pw, key: key, encrypted: !plain, lastAddress: ipc["ip"] as? String))
+            found.append(Camera(id: did, name: name.isEmpty ? "Camera" : name, password: pw, key: key, encrypted: !plain, lastAddress: ipc["ip"] as? String, servers: text(t["InitString"]).isEmpty ? nil : text(t["InitString"])))
         }
         if found.isEmpty, unusable { throw Problem.unusable }
         return found

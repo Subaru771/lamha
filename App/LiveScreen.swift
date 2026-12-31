@@ -77,7 +77,7 @@ struct LiveScreen: View {
     #if DEBUG
     private func demo() async {
         guard let d = UserDefaults.standard.string(forKey: "demo") else { return }
-        switch d { case "settings": settings = true; case "places", "auto": tab = .places; case "history", "nocard": tab = .history; case "camera", "camera2": tab = .camera; default: break }
+        switch d { case "settings", "awaysettings": settings = true; case "places", "auto": tab = .places; case "history", "nocard": tab = .history; case "camera", "camera2": tab = .camera; default: break }
         try? await Task.sleep(for: .seconds(3))
         if d == "turn" { model.record(); model.turn(.right) }
         if d == "talk" { model.talk(true) }
@@ -131,7 +131,7 @@ struct Status: View {
     @Environment(AppModel.self) private var model
     private var words: String {
         if model.moment != nil { return "Watching a recording" }
-        switch model.state { case .live: return "Live"; case .connecting, .renewing: return "Connecting"; case .searching: return "Searching"; case .asleep: return "Off"; default: return "Not connected" }
+        switch model.state { case .live: return model.away ? "Live · away from home" : "Live"; case .connecting, .renewing: return "Connecting"; case .searching: return "Searching"; case .asleep: return "Off"; default: return "Not connected" }
     }
     var body: some View {
         HStack(spacing: 7) {
@@ -199,11 +199,11 @@ struct Picture: View {
                 Text("Getting its new password from YI…").font(.footnote)
             case .notFound:
                 Text("Your camera isn't answering").font(.headline)
-                Text("Check that it's on and that this iPhone uses the same Wi‑Fi. Lamha also needs Local Network turned on in Settings.").font(.footnote)
+                Text("Check that it has power and Wi‑Fi. When you're at home, Lamha also needs Local Network turned on in Settings.").font(.footnote)
                 Button("Open Settings") { UIApplication.shared.open(URL(string: UIApplication.openSettingsURLString)!) }.font(.subheadline.weight(.semibold)).buttonStyle(.bordered).tint(.white)
             case .noNetwork:
-                Text("This iPhone isn't on Wi‑Fi").font(.headline)
-                Text("Join your home Wi‑Fi to see the camera.").font(.footnote)
+                Text("This iPhone is offline").font(.headline)
+                Text("Turn on Wi‑Fi or mobile data to see the camera.").font(.footnote)
             case .refused:
                 Text("The camera's password has changed").font(.headline)
                 Button("Sign in again") { model.signOut() }.font(.subheadline.weight(.semibold)).buttonStyle(.bordered).tint(.white)
@@ -233,7 +233,7 @@ struct SettingsSheet: View {
                     } }
                 }
                 Section { Toggle("Swap left and right", isOn: $model.swapped) } footer: { Text("Turn this on if the camera turns the opposite way.") }
-                Section { LabeledContent("Address on your Wi‑Fi", value: model.camera?.lastAddress ?? "Not known yet") } footer: { Text("Lamha works while this iPhone is on the same Wi‑Fi as the camera.") }
+                Section { LabeledContent("Address on your Wi‑Fi", value: model.camera?.lastAddress ?? "Not known yet") } footer: { Text(model.away ? "You're watching over the internet through YI's relay. HD uses about 0.25 GB an hour, SD about 0.03 GB." : "At home the picture comes straight from the camera. Away from home it comes through YI's relay, and starts in SD to save mobile data.") }
                 Section { Button("Sign out", role: .destructive) { leaving = true } } footer: { Text("Removes the camera's keys and your YI sign-in from this iPhone. The camera and your YI account stay as they are.") }
             }
             .scrollContentBackground(.hidden).background(Wall()).listRowBackground(Look.raised)

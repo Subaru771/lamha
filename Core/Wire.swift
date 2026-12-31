@@ -9,6 +9,8 @@ struct Camera: Codable, Equatable, Identifiable {
     var key: String
     var encrypted: Bool
     var lastAddress: String?
+    /// Where YI's connection servers are, as YI writes it. Needed only away from home.
+    var servers: String?
 }
 
 extension Data {

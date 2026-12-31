@@ -68,8 +68,17 @@ final class Feed {
     private(set) var clips: [Clip]?
     /// The moment being watched from the memory card; nil while live.
     private(set) var moment: Date?
-    var sharp = UserDefaults.standard.object(forKey: "sharp") as? Bool ?? true {
-        didSet { UserDefaults.standard.set(sharp, forKey: "sharp"); if recordingSince != nil { record() }; link?.sharpen(sharp) }
+    /// Watching over the internet instead of the home Wi-Fi.
+    private(set) var away = false
+    private var sharpHome = UserDefaults.standard.object(forKey: "sharp") as? Bool ?? true
+    private var sharpAway = UserDefaults.standard.bool(forKey: "sharpAway")
+    /// Away from home the picture starts light, to save mobile data. Each place remembers its own choice.
+    var sharp: Bool {
+        get { away ? sharpAway : sharpHome }
+        set {
+            if away { sharpAway = newValue } else { sharpHome = newValue }
+            UserDefaults.standard.set(newValue, forKey: away ? "sharpAway" : "sharp"); if recordingSince != nil { record() }; link?.sharpen(newValue)
+        }
     }
     var note: String?
     var hearing = false { didSet { feed.hear(hearing && awake) } }
@@ -78,6 +87,7 @@ final class Feed {
     private var link: Link?
     private var awake = false
     private var fixed: (String, UInt16)?
+    @ObservationIgnored private var farDemo = false
     @ObservationIgnored private var known: Info?
     @ObservationIgnored private var asked = 0
     @ObservationIgnored private var quiet = Date.distantPast
@@ -90,6 +100,7 @@ final class Feed {
         #if DEBUG
         if let d = UserDefaults.standard.string(forKey: "demo") {
             cameras = d == "signin" ? [] : [Camera(id: "TNPTEST-123456-ABCDE", name: "Living room", password: "demopassword123", key: "TESTKEY", encrypted: true)]
+            if d.hasPrefix("away") { farDemo = true; cameras[0].servers = "MJFBIGLGIEFAKOGEPBEPOGFKHFDFEHHFGLEBLI" }
             fixed = ("127.0.0.1", d == "lost" ? 9 : d == "asleep" ? 32110 : d == "nocard" || d == "auto" ? 32111 : 32108)
         }
         #endif
@@ -132,7 +143,7 @@ final class Feed {
     private func connect() {
         guard let camera, link == nil else { return }
         state = .searching
-        let l = Link(camera: camera, fixed: fixed, sharp: sharp), feed = feed
+        let l = Link(camera: camera, fixed: fixed, home: !farDemo, sharp: sharpHome, sharpAway: sharpAway), feed = feed
         l.onVideo = { feed.video($0) }; l.onAudio = { feed.audio($0) }
         l.onState = { [weak self, weak l] s in Task { @MainActor in
             guard let self, let l, self.link === l else { return }
@@ -142,6 +153,7 @@ final class Feed {
             if s == .refused, self.fixed == nil { self.renew(camera) }
         } }
         l.onInfo = { [weak self, weak l] i in Task { @MainActor in if let self, let l, self.link === l { self.learn(i) } } }
+        l.onAway = { [weak self, weak l] v in Task { @MainActor in if let self, let l, self.link === l { self.away = v } } }
         l.onSaved = { [weak self] n in Task { @MainActor in self?.saved(n) } }
         l.onLamp = { [weak self, weak l] v in Task { @MainActor in if let self, let l, self.link === l { self.hasLamp = v } } }
         l.onKeeping = { [weak self, weak l] v in Task { @MainActor in if let self, let l, self.link === l { self.keeps = v } } }
@@ -153,6 +165,15 @@ final class Feed {
         } }
         l.onAddress = { [weak self] a in Task { @MainActor in self?.remember(a, camera.id) } }
         link = l; l.start()
+        // Cameras added before Lamha worked away from home don't know YI's servers yet.
+        if camera.servers == nil, fixed == nil, let pass = Vault.pass() {
+            Task { [weak l] in
+                guard let s = try? await Cloud.cameras(pass).first(where: { $0.id == camera.id })?.servers else { return }
+                l?.learn(servers: s)
+                guard let i = cameras.firstIndex(where: { $0.id == camera.id }) else { return }
+                cameras[i].servers = s; if self.camera?.id == camera.id { self.camera = cameras[i] }; try? Vault.save(cameras)
+            }
+        }
     }
     private func disconnect() {
         if recordingSince != nil { record() }
