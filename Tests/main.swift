@@ -153,8 +153,13 @@ roam.onState = { s in lk.withLock { trip.append(s) } }; roam.onAway = { v in lk.
 roam.onVideo = { _ in lk.withLock { arrived += 1 } }; roam.onInfo = { i in lk.withLock { told = i } }
 roam.start(); rest(6)
 check("the picture arrives over the internet (\(lk.withLock { arrived }) pictures)", lk.withLock { isFar && trip == [.searching, .connecting, .live] && arrived > 25 && told != nil })
-roam.send(.statusLight(true)); roam.sharpen(true); rest(1); mark = lk.withLock { arrived }; rest(1)
-check("settings and sharpness work from far away", lk.withLock { told?.statusLight == true && arrived > mark + 8 })
+let lit = lk.withLock { told?.statusLight ?? false }
+roam.send(.statusLight(!lit)); rest(1)
+check("settings work from far away", lk.withLock { told?.statusLight == !lit })
+// A sharper picture starts with the next full one, which the pretend camera sends every few seconds.
+roam.sharpen(true); mark = lk.withLock { arrived }; var waited = 0.0
+while waited < 8, lk.withLock({ arrived }) < mark + 20 { rest(0.25); waited += 0.25 }
+check("sharpness works from far away (after \(waited) s)", lk.withLock { arrived } >= mark + 20)
 roam.stop(); rest(0.6)
 let calls = ((try? JSONSerialization.jsonObject(with: Data(contentsOf: URL(fileURLWithPath: CommandLine.arguments[1])))) as? [Any] ?? []).compactMap { $0 as? [Any] }
 check("away from home the picture starts light", calls.last { $0[0] as? Int == 0x2345 }?[2] as? String == "01020100")

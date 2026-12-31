@@ -104,7 +104,7 @@ final class Link {
         var waiting: [UInt32: (Data, Date, Int)] = [:], out: [UInt8: UInt16] = [:], number: UInt16 = 0, spoken: UInt32 = 0
         var channels: [UInt8: Channel] = [:], order = Sequencer()
         var use: UInt8 = 1, echoes = false, playing = false, moment: UInt32 = 0, asleep = false
-        let began = Date(); var lastVideo = Date(), looked = Date()
+        let began = Date(); var lastVideo = Date(), looked = Date(), lastWord = Date()
         /// After a change of sharpness: the old mark, which stays welcome until the new picture starts.
         var before: UInt8?, early: [Frame] = []
         func post(_ ch: UInt8, _ body: Data) {
@@ -144,8 +144,8 @@ final class Link {
                 }
             } else {
                 if asleep { lastVideo = now }
-                // Coming home, or leaving one Wi-Fi for another: look for the shortest way again.
-                if g == nil, now.timeIntervalSince(looked) > 3 { looked = now; if Network.wifi() != network { return false } }
+                // Coming home, leaving home, or changing Wi-Fi: look for the shortest way again.
+                if now.timeIntervalSince(looked) > 3 { looked = now; if Network.wifi() != network { return false } }
                 if playing, now.timeIntervalSince(lastVideo) > 6 { lastVideo = now; onMoment(nil) }
                 if now.timeIntervalSince(lastVideo) > 9 { return false }
                 for j in lock.withLock({ () -> [Job] in defer { jobs.removeAll() }; return jobs }) {
@@ -160,11 +160,11 @@ final class Link {
                     }
                 }
                 for (i, w) in waiting where now.timeIntervalSince(w.1) > 0.4 {
-                    if w.2 > 15 { waiting[i] = nil } else { waiting[i] = (w.0, now, w.2 + 1); s.send(w.0, peer) }
+                    if w.2 > 15 { if now.timeIntervalSince(lastWord) > 5 { return false }; waiting[i] = nil } else { waiting[i] = (w.0, now, w.2 + 1); s.send(w.0, peer) }
                 }
             }
             guard let (d, p) = s.receive(), p.host == peer.host, d.count >= 4, d.first == 0xF1 else { continue }
-            let b = d.cut(4, d.count)
+            let b = d.cut(4, d.count); lastWord = Date()
             switch d[1] {
             case Wire.punch where !open: peer = p
             case Wire.ready, Wire.readyAck:
