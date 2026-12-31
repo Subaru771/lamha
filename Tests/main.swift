@@ -147,14 +147,14 @@ check("wrong camera password is noticed", refused)
 check("YI's server list is unscrambled", Away.servers("MJFBIGLGIEFAKOGEPBEPOGFKHFDFEHHFGLEBLI") == ["127.0.0.1"] && Away.servers("nonsense").isEmpty)
 check("the camera's number is written as YI wants it", Away.did(good.id) == Data("TNPTEST".utf8) + Data([0, 0, 1, 0xE2, 0x40]) + Data("ABCDE".utf8) + Data(count: 3))
 var abroad = good; abroad.servers = "MJFBIGLGIEFAKOGEPBEPOGFKHFDFEHHFGLEBLI"
-var trip: [LinkState] = [], isFar = false, seen = 0, told: Info?
+var trip: [LinkState] = [], isFar = false, arrived = 0, told: Info?
 let roam = Link(camera: abroad, home: false)
 roam.onState = { s in lk.withLock { trip.append(s) } }; roam.onAway = { v in lk.withLock { isFar = v } }
-roam.onVideo = { _ in lk.withLock { seen += 1 } }; roam.onInfo = { i in lk.withLock { told = i } }
+roam.onVideo = { _ in lk.withLock { arrived += 1 } }; roam.onInfo = { i in lk.withLock { told = i } }
 roam.start(); rest(6)
-check("the picture arrives over the internet (\(lk.withLock { seen }) pictures)", lk.withLock { isFar && trip == [.searching, .connecting, .live] && seen > 25 && told != nil })
-roam.send(.statusLight(true)); roam.sharpen(true); rest(1); mark = lk.withLock { seen }; rest(1)
-check("settings and sharpness work from far away", lk.withLock { told?.statusLight == true && seen > mark + 8 })
+check("the picture arrives over the internet (\(lk.withLock { arrived }) pictures)", lk.withLock { isFar && trip == [.searching, .connecting, .live] && arrived > 25 && told != nil })
+roam.send(.statusLight(true)); roam.sharpen(true); rest(1); mark = lk.withLock { arrived }; rest(1)
+check("settings and sharpness work from far away", lk.withLock { told?.statusLight == true && arrived > mark + 8 })
 roam.stop(); rest(0.6)
 let calls = ((try? JSONSerialization.jsonObject(with: Data(contentsOf: URL(fileURLWithPath: CommandLine.arguments[1])))) as? [Any] ?? []).compactMap { $0 as? [Any] }
 check("away from home the picture starts light", calls.last { $0[0] as? Int == 0x2345 }?[2] as? String == "01020100")
