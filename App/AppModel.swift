@@ -57,7 +57,8 @@ final class Feed {
     @ObservationIgnored private var rounds: Task<Void, Never>?
     /// What the camera last said about itself, with the change just asked for already shown.
     private(set) var info: Info?
-    private(set) var hasLamp = false, version = ""
+    private(set) var hasLamp = false
+    private(set) var version = ""
     /// Whether the card gets recordings at all. Nil when the camera has no such choice.
     private(set) var keeps: Bool?
     private(set) var talking = false
