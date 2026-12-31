@@ -21,6 +21,7 @@ final class Link {
     var onSaved: (Int?) -> Void = { _ in }
     var onClips: ([Clip]) -> Void = { _ in }
     var onLamp: (Bool) -> Void = { _ in }
+    var onKeeping: (Bool) -> Void = { _ in }
     var onVersion: (String) -> Void = { _ in }
     /// The moment being played from the memory card, once a second; nil when there is nothing more to play.
     var onMoment: (Date?) -> Void = { _ in }
@@ -144,7 +145,7 @@ final class Link {
                 if !open {
                     peer = p; open = true; lastVideo = Date()
                     command(0x1311, Data(be32: UInt32(quality())) + Data(be32: 1)); command(0x2345, Data([1, quality(), 1, 0])); command(0x300, Data(count: 8))
-                    for o in [Order.ask, .lamp, .version] { command(o.code, o.payload) }
+                    for o in [Order.ask, .lamp, .version, .keeping] { command(o.code, o.payload) }
                 }
             case Wire.alive: s.send(Wire.message(Wire.aliveAck), peer)
             case Wire.close: open = false; return false
@@ -165,6 +166,7 @@ final class Link {
                             else if asleep { asleep = false; playing = false; fresh(); onState(.connecting); command(0x2345, Data([use, quality(), 1, 0])) }
                         } else if code == 0x4001, said.count >= 4 { onSaved(said.u16(0) == 1 ? Int(said.u16(2)) : nil) }
                         else if code == 0x139B, said.count >= 4 { onLamp((1...2).contains(said.u32(0))) }
+                        else if code == 0x137A, said.count >= 4 { onKeeping(said.u32(0) != 0) }
                         else if code == 0x1301 { onVersion(String(decoding: said.prefix { $0 > 32 && $0 < 127 }.prefix(40), as: UTF8.self)) }
                         else if code == 0x2348 { onClips(Clip.list(said)) }
                     case 1: if let a = Media.audio(m) { onAudio(a) }

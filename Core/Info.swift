@@ -72,6 +72,9 @@ struct Order: Equatable {
     static func statusLight(_ on: Bool) -> Order { Order(0x1305, on ? 0 : 1) }
     static func dark(_ d: Info.Dark) -> Order { Order(0x1380, Int(d.rawValue)) }
     static func siren(_ on: Bool) -> Order { Order(0x1382, on ? 1 : 0) }
+    /// Whether anything goes on the card at all. The camera also takes hours here, but this model ignores them.
+    static func keeps(_ on: Bool) -> Order { Order(0x1375, Data(be32: on ? 1 : 0) + Data(count: 36)) }
+    static let keeping = Order(0x1379, Data(count: 8))
     static let lamp = Order(0x139A, Data(count: 8)), version = Order(0x1300, Data(count: 8))
     static func recordsAlways(_ on: Bool) -> Order { Order(0x130A, on ? 1 : 0) }
     static func flipped(_ on: Bool) -> Order { Order(0x131F, on ? 1 : 0) }
@@ -80,7 +83,7 @@ struct Order: Equatable {
     static func patrol(around: Bool, stay: Int) -> Order { Order(0x4007, Data(be32: around ? 1 : 0) + Data(be32: UInt32(clamping: stay))) }
 
     /// Replies that carry a fresh `Info`.
-    static let infoReplies: Set<UInt16> = [0x331, 0x130B, 0x130C, 0x130D, 0x1316, 0x1320, 0x1322, 0x132E, 0x1336, 0x133C, 0x1340, 0x135E, 0x136C, 0x1381, 0x1383]
+    static let infoReplies: Set<UInt16> = [0x331, 0x130B, 0x130C, 0x130D, 0x1316, 0x1320, 0x1322, 0x132E, 0x1336, 0x133C, 0x1340, 0x135E, 0x136C, 0x1381, 0x1383, 0x1376]
 }
 
 /// A stretch of video on the camera's memory card.

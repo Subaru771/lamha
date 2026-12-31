@@ -58,6 +58,8 @@ final class Feed {
     /// What the camera last said about itself, with the change just asked for already shown.
     private(set) var info: Info?
     private(set) var hasLamp = false, version = ""
+    /// Whether the card gets recordings at all. Nil when the camera has no such choice.
+    private(set) var keeps: Bool?
     private(set) var talking = false
     private(set) var voiceLevel: Float = 0
     private(set) var places: [Place] = []
@@ -141,6 +143,7 @@ final class Feed {
         l.onInfo = { [weak self, weak l] i in Task { @MainActor in if let self, let l, self.link === l { self.learn(i) } } }
         l.onSaved = { [weak self] n in Task { @MainActor in self?.saved(n) } }
         l.onLamp = { [weak self, weak l] v in Task { @MainActor in if let self, let l, self.link === l { self.hasLamp = v } } }
+        l.onKeeping = { [weak self, weak l] v in Task { @MainActor in if let self, let l, self.link === l { self.keeps = v } } }
         l.onVersion = { [weak self, weak l] v in Task { @MainActor in if let self, let l, self.link === l { self.version = v } } }
         l.onClips = { [weak self] c in Task { @MainActor in self?.clips = c } }
         l.onMoment = { [weak self] d in Task { @MainActor in
@@ -152,7 +155,7 @@ final class Feed {
     }
     private func disconnect() {
         if recordingSince != nil { record() }
-        talk(false); moment = nil; clips = nil; info = nil; known = nil; hasLamp = false; version = ""; saving = false
+        talk(false); moment = nil; clips = nil; info = nil; known = nil; hasLamp = false; version = ""; keeps = nil; saving = false
         turning = nil; link?.stop(); link = nil; UIApplication.shared.isIdleTimerDisabled = false
     }
     private func remember(_ a: String, _ id: String) {
@@ -181,6 +184,12 @@ final class Feed {
         }
     }
     func send(_ o: Order) { link?.send(o) }
+    enum Recording: Hashable { case never, moving, always }
+    var recording: Recording { keeps == false ? .never : info?.recordsAlways == true ? .always : .moving }
+    func record(_ r: Recording) {
+        if keeps != nil, keeps != (r != .never) { keeps = r != .never; link?.send(.keeps(r != .never)); link?.send(.keeping) }
+        if r != .never { change(.recordsAlways(r == .always)) { $0.recordsAlways = r == .always } } else { UISelectionFeedbackGenerator().selectionChanged() }
+    }
     /// Off means the camera stops watching, recording and sending alerts. It stays on the Wi-Fi so it can be turned on again.
     func power(_ on: Bool) {
         if !on { patrol(false); turn(nil) }

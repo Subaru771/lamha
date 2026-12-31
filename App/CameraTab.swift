@@ -39,7 +39,13 @@ struct CameraTab: View {
                     Card(title: "Recording") {
                         card(info)
                         if info.card != .missing {
-                            Rule(); Line(icon: "record.circle", title: "Record") { menu(\.recordsAlways, Order.recordsAlways, [(false, "When it moves"), (true, "All the time")]) }
+                            Rule(); Line(icon: "record.circle", title: "Record") {
+                                Picker("", selection: Binding(get: { model.recording }, set: { model.record($0) })) {
+                                    Text("When it moves").tag(AppModel.Recording.moving); Text("All the time").tag(AppModel.Recording.always)
+                                    if model.keeps != nil { Text("Never").tag(AppModel.Recording.never) }
+                                }
+                                .labelsHidden().tint(Look.accent).fixedSize()
+                            }
                             Rule(); Line(icon: "eraser.fill", title: "Erase the card") { Button("Erase", role: .destructive) { formatting = true }.buttonStyle(.bordered).disabled(info.card == .formatting) }
                         }
                     }

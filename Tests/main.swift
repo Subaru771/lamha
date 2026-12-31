@@ -107,6 +107,7 @@ check("a card counted in kilobytes reads right", Info(Data(kilo)).map { $0.cardS
 let all = Link(camera: good, fixed: ("127.0.0.1", 32108))
 all.onState = { s in lk.withLock { visit.append(s) } }; all.onInfo = { i in lk.withLock { infos.append(i) } }; all.onSaved = { n in lk.withLock { saved.append(n) } }
 var lamp = false, version = ""; all.onLamp = { v in lk.withLock { lamp = v } }; all.onVersion = { v in lk.withLock { version = v } }
+var keeping: [Bool] = []; all.onKeeping = { v in lk.withLock { keeping.append(v) } }
 all.onClips = { c in lk.withLock { clips = c } }; all.onMoment = { m in lk.withLock { moments.append(m) } }; all.onVideo = { _ in lk.withLock { shown += 1 } }
 func rest(_ s: Double) { Thread.sleep(forTimeInterval: s) }
 func now() -> Info? { lk.withLock { infos.last } }
@@ -117,6 +118,8 @@ for o in [Order.night(.night), .sensitivity(2), .crying(true), .loud(true), .lou
 rest(1)
 check("every setting reaches the camera", now().map { $0.night == .night && $0.sensitivity == 2 && $0.crying && $0.loud && $0.loudLevel == 60 && $0.peopleOnly && $0.microphone == 35 && !$0.statusLight && $0.recordsAlways && $0.flipped && $0.dark == .colour && $0.siren } == true)
 check("the lamp and the camera's software are recognised", lk.withLock { lamp && version == "6.0.24.10_202607130958" })
+all.send(.keeps(false)); all.send(.keeping); rest(0.6); all.send(.keeps(true)); all.send(.keeping); rest(0.6)
+check("recording to the card stops and starts", lk.withLock { keeping } == [true, false, true])
 all.send(.following(true)); all.send(.patrol(around: false, stay: 30)); all.send(.patrolling(true)); all.send(.savePlace); all.send(.dropPlace(2)); all.send(.goPlace(3)); all.send(.centre); rest(0.5); all.send(.ask); rest(0.6)
 check("moving by itself", now().map { $0.following && $0.patrolling && !$0.patrolsAround && $0.patrolStay == 30 } == true)
 check("a place is saved and another removed", lk.withLock { saved } == [4] && now()?.places == [1, 3, 4])

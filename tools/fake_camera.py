@@ -38,6 +38,7 @@ def put(ch,body):
 def reply(code,num,data):put(0,struct.pack(">HHHH",code,num,0,min(len(data),65535))+bytes(32)+data)
 # setting: (reply, byte in the answer, number the byte takes)
 SET={0x1335:(0x1336,11),0x133F:(0x1340,15),0x133B:(0x133C,16),0x1304:(0x130C,48),0x1305:(0x130D,49),0x130A:(0x130B,52),0x131F:(0x1320,54),0x1321:(0x1322,10),0x136B:(0x136C,88),0x135D:(0x135E,89),0x132D:(0x132E,90),0x1380:(0x1381,91),0x1382:(0x1383,92)}
+KEEP=bytearray([0,0,0,1])
 def places():
     v=[b for b in info[60:68] if b];info[56]=len(v);return bytes([len(v),0,0,0])+bytes(info[60:68])
 def handle(c,num,p):
@@ -61,6 +62,8 @@ def handle(c,num,p):
     elif c==0x4007:info[70]=v;k=76 if v else 72;info[k:k+4]=p[4:8];reply(0x4008,num,b"")
     elif c==0x400B:info[68]=v;reply(0x400C,num,b"")
     elif c==0x4010:info[69]=v;reply(0x4011,num,b"")
+    elif c==0x1375:KEEP[:]=p[:4];reply(0x1376,num,bytes(info))
+    elif c==0x1379:reply(0x137A,num,bytes(KEEP)+bytes(36))
     elif c==0x139A:reply(0x139B,num,struct.pack(">I",1))
     elif c==0x1300:reply(0x1301,num,b"6.0.24.10_202607130958\0\0")
     elif c==0x1404:reply(0x1405,num,bytes(4))
