@@ -106,15 +106,17 @@ var kilo = [UInt8](repeating: 0, count: 100); kilo.replaceSubrange(40..<48, with
 check("a card counted in kilobytes reads right", Info(Data(kilo)).map { $0.cardSize == 30123 && $0.cardFree == 30118 } == true)
 let all = Link(camera: good, fixed: ("127.0.0.1", 32108))
 all.onState = { s in lk.withLock { visit.append(s) } }; all.onInfo = { i in lk.withLock { infos.append(i) } }; all.onSaved = { n in lk.withLock { saved.append(n) } }
+var lamp = false, version = ""; all.onLamp = { v in lk.withLock { lamp = v } }; all.onVersion = { v in lk.withLock { version = v } }
 all.onClips = { c in lk.withLock { clips = c } }; all.onMoment = { m in lk.withLock { moments.append(m) } }; all.onVideo = { _ in lk.withLock { shown += 1 } }
 func rest(_ s: Double) { Thread.sleep(forTimeInterval: s) }
 func now() -> Info? { lk.withLock { infos.last } }
 func total() -> Int { lk.withLock { shown } }
 all.start(); rest(2.5)
 check("camera describes itself", now().map { $0.places == [1, 2, 3] && $0.card == .good && $0.microphone == 80 && $0.night == .auto && $0.patrolsAround && $0.patrolStay == 10 && !$0.asleep && $0.hasCrying } == true)
-for o in [Order.night(.night), .sensitivity(2), .crying(true), .loud(true), .loudLevel(60), .peopleOnly(true), .microphone(35), .statusLight(false), .recordsAlways(true), .flipped(true)] { all.send(o) }
+for o in [Order.night(.night), .sensitivity(2), .crying(true), .loud(true), .loudLevel(60), .peopleOnly(true), .microphone(35), .statusLight(false), .recordsAlways(true), .flipped(true), .dark(.colour), .siren(true)] { all.send(o) }
 rest(1)
-check("every setting reaches the camera", now().map { $0.night == .night && $0.sensitivity == 2 && $0.crying && $0.loud && $0.loudLevel == 60 && $0.peopleOnly && $0.microphone == 35 && !$0.statusLight && $0.recordsAlways && $0.flipped } == true)
+check("every setting reaches the camera", now().map { $0.night == .night && $0.sensitivity == 2 && $0.crying && $0.loud && $0.loudLevel == 60 && $0.peopleOnly && $0.microphone == 35 && !$0.statusLight && $0.recordsAlways && $0.flipped && $0.dark == .colour && $0.siren } == true)
+check("the lamp and the camera's software are recognised", lk.withLock { lamp && version == "6.0.24.10_202607130958" })
 all.send(.following(true)); all.send(.patrol(around: false, stay: 30)); all.send(.patrolling(true)); all.send(.savePlace); all.send(.dropPlace(2)); all.send(.goPlace(3)); all.send(.centre); rest(0.5); all.send(.ask); rest(0.6)
 check("moving by itself", now().map { $0.following && $0.patrolling && !$0.patrolsAround && $0.patrolStay == 30 } == true)
 check("a place is saved and another removed", lk.withLock { saved } == [4] && now()?.places == [1, 3, 4])

@@ -55,6 +55,7 @@ struct LiveScreen: View {
                     Status().foregroundStyle(Look.quiet)
                 }
                 Spacer()
+                PowerButton()
                 Button { settings = true } label: { Image(systemName: "gearshape.fill").font(.title3).frame(width: 46, height: 46).background(Look.raised, in: .circle) }
                     .foregroundStyle(Look.ink).accessibilityLabel("App settings")
             }
@@ -106,11 +107,31 @@ struct Note: View {
     }
 }
 
+/// Turns the camera off after asking, and back on with one tap.
+struct PowerButton: View {
+    @Environment(AppModel.self) private var model
+    @State private var asking = false
+    private var off: Bool { model.state == .asleep }
+    var body: some View {
+        Button { if off { model.power(true) } else { asking = true } } label: {
+            Image(systemName: "power").font(.title3.weight(.bold)).foregroundStyle(off ? Color.white : Look.ink).frame(width: 46, height: 46)
+                .background(off ? AnyShapeStyle(Look.accent) : AnyShapeStyle(Look.raised), in: .circle)
+                .phaseAnimator(off ? [1.0, 1.08] : [1.0]) { $0.scaleEffect($1) } animation: { _ in .easeInOut(duration: 1.1) }
+        }
+        .buttonStyle(Press()).disabled(!off && model.state != .live).opacity(off || model.state == .live ? 1 : 0.4)
+        .animation(.smooth(duration: 0.4), value: off).accessibilityLabel(off ? "Turn the camera on" : "Turn the camera off")
+        .confirmationDialog("Turn the camera off?", isPresented: $asking, titleVisibility: .visible) {
+            Button("Turn off", role: .destructive) { model.power(false) }
+            Button("Cancel", role: .cancel) {}
+        } message: { Text("It stops watching, recording and sending alerts until you turn it on again.") }
+    }
+}
+
 struct Status: View {
     @Environment(AppModel.self) private var model
     private var words: String {
         if model.moment != nil { return "Watching a recording" }
-        switch model.state { case .live: return "Live"; case .connecting, .renewing: return "Connecting"; case .searching: return "Searching"; case .asleep: return "Asleep"; default: return "Not connected" }
+        switch model.state { case .live: return "Live"; case .connecting, .renewing: return "Connecting"; case .searching: return "Searching"; case .asleep: return "Off"; default: return "Not connected" }
     }
     var body: some View {
         HStack(spacing: 7) {
@@ -187,10 +208,10 @@ struct Picture: View {
                 Text("The camera's password has changed").font(.headline)
                 Button("Sign in again") { model.signOut() }.font(.subheadline.weight(.semibold)).buttonStyle(.bordered).tint(.white)
             case .asleep:
-                Image(systemName: "moon.zzz.fill").font(.largeTitle).foregroundStyle(Look.glow)
-                Text("The camera is asleep").font(.headline)
+                Image(systemName: "power").font(.largeTitle.weight(.semibold)).foregroundStyle(Look.glow)
+                Text("The camera is off").font(.headline)
                 Text("It isn't watching or recording.").font(.footnote)
-                Button("Wake it up") { model.change(.asleep(false)) { $0.asleep = false } }.font(.subheadline.weight(.semibold)).buttonStyle(.bordered).tint(.white)
+                Button("Turn it on") { model.power(true) }.font(.subheadline.weight(.semibold)).buttonStyle(.bordered).tint(.white)
             case .live: EmptyView()
             }
         }

@@ -20,6 +20,8 @@ final class Link {
     /// The number of the place just saved, or nil if the camera could not save it.
     var onSaved: (Int?) -> Void = { _ in }
     var onClips: ([Clip]) -> Void = { _ in }
+    var onLamp: (Bool) -> Void = { _ in }
+    var onVersion: (String) -> Void = { _ in }
     /// The moment being played from the memory card, once a second; nil when there is nothing more to play.
     var onMoment: (Date?) -> Void = { _ in }
 
@@ -142,7 +144,7 @@ final class Link {
                 if !open {
                     peer = p; open = true; lastVideo = Date()
                     command(0x1311, Data(be32: UInt32(quality())) + Data(be32: 1)); command(0x2345, Data([1, quality(), 1, 0])); command(0x300, Data(count: 8))
-                    command(Order.ask.code, Order.ask.payload)
+                    for o in [Order.ask, .lamp, .version] { command(o.code, o.payload) }
                 }
             case Wire.alive: s.send(Wire.message(Wire.aliveAck), peer)
             case Wire.close: open = false; return false
@@ -162,6 +164,8 @@ final class Link {
                             if i.asleep { if !asleep { asleep = true; live = false; onState(.asleep) } }
                             else if asleep { asleep = false; playing = false; fresh(); onState(.connecting); command(0x2345, Data([use, quality(), 1, 0])) }
                         } else if code == 0x4001, said.count >= 4 { onSaved(said.u16(0) == 1 ? Int(said.u16(2)) : nil) }
+                        else if code == 0x139B, said.count >= 4 { onLamp((1...2).contains(said.u32(0))) }
+                        else if code == 0x1301 { onVersion(String(decoding: said.prefix { $0 > 32 && $0 < 127 }.prefix(40), as: UTF8.self)) }
                         else if code == 0x2348 { onClips(Clip.list(said)) }
                     case 1: if let a = Media.audio(m) { onAudio(a) }
                     case 2, 3, 4, 5:

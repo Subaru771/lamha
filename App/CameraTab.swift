@@ -15,6 +15,10 @@ struct CameraTab: View {
                         Line(icon: "moon.stars.fill", title: "Night view") {
                             menu(\.night, Order.night, [(.auto, "Automatic"), (.night, "Always on"), (.day, "Off")])
                         }
+                        if model.hasLamp {
+                            Rule()
+                            Line(icon: "lightbulb.max.fill", title: "In the dark", detail: dark(info.dark)) { menu(\.dark, Order.dark, [(.plain, "Black & white"), (.colour, "Colour"), (.clever, "Smart")]) }
+                        }
                         Rule()
                         Switch(icon: "arrow.up.and.down.righttriangle.up.righttriangle.down", title: "Upside down", detail: "For a camera hanging from the ceiling", value: \.flipped, order: Order.flipped)
                     }
@@ -47,7 +51,8 @@ struct CameraTab: View {
                         Rule()
                         Switch(icon: "lightbulb.fill", title: "Status light", value: \.statusLight, order: Order.statusLight)
                         Rule()
-                        Switch(icon: "moon.zzz.fill", title: "Sleep", detail: "Stops watching and recording", value: \.asleep, order: Order.asleep)
+                        Switch(icon: "light.beacon.max.fill", title: "Siren", detail: "Makes a noise when it notices something", value: \.siren, order: Order.siren)
+                        if !model.version.isEmpty { Rule(); Line(icon: "info.circle.fill", title: "Camera software", detail: model.version.replacingOccurrences(of: "_", with: " · ")) { EmptyView() } }
                         Rule()
                         Line(icon: "arrow.clockwise", title: "Restart") { Button("Restart") { restarting = true }.buttonStyle(.bordered).tint(Look.accent) }
                     }
@@ -76,6 +81,9 @@ struct CameraTab: View {
             ForEach(all, id: \.0) { Text($0.1).tag($0.0) }
         }
         .labelsHidden().tint(Look.accent).fixedSize()
+    }
+    private func dark(_ d: Info.Dark) -> String {
+        switch d { case .plain: return "Invisible light, lamp stays off"; case .colour: return "The lamp lights the room"; case .clever: return "The lamp comes on when something moves" }
     }
     @ViewBuilder private func card(_ i: Info) -> some View {
         Line(icon: "sdcard.fill", title: "Memory card", detail: words(i)) { EmptyView() }

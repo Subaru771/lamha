@@ -29,6 +29,10 @@ struct Info: Equatable {
     var loudLevel: Int { get { Int(raw[89]) } set { raw[89] = UInt8(clamping: newValue) } }
     var peopleOnly: Bool { get { raw[90] == 1 } set { raw[90] = newValue ? 1 : 0 } }
     var microphone: Int { get { min(Int(raw[16]), 100) } set { raw[16] = UInt8(clamping: newValue) } }
+    /// What the picture is at night: infrared black and white, colour with the lamp on, or colour only when something moves.
+    enum Dark: UInt8 { case plain = 0, colour, clever }
+    var dark: Dark { get { Dark(rawValue: raw[91]) ?? .plain } set { raw[91] = newValue.rawValue } }
+    var siren: Bool { get { raw[92] == 1 } set { raw[92] = newValue ? 1 : 0 } }
     var asleep: Bool { get { raw[48] == 1 } set { raw[48] = newValue ? 1 : 0 } }
     var statusLight: Bool { get { raw[49] == 0 } set { raw[49] = newValue ? 0 : 1 } }
     var recordsAlways: Bool { get { raw[52] == 1 } set { raw[52] = newValue ? 1 : 0 } }
@@ -66,6 +70,9 @@ struct Order: Equatable {
     static func microphone(_ v: Int) -> Order { Order(0x133B, v) }
     static func asleep(_ on: Bool) -> Order { Order(0x1304, on ? 1 : 0) }
     static func statusLight(_ on: Bool) -> Order { Order(0x1305, on ? 0 : 1) }
+    static func dark(_ d: Info.Dark) -> Order { Order(0x1380, Int(d.rawValue)) }
+    static func siren(_ on: Bool) -> Order { Order(0x1382, on ? 1 : 0) }
+    static let lamp = Order(0x139A, Data(count: 8)), version = Order(0x1300, Data(count: 8))
     static func recordsAlways(_ on: Bool) -> Order { Order(0x130A, on ? 1 : 0) }
     static func flipped(_ on: Bool) -> Order { Order(0x131F, on ? 1 : 0) }
     static func following(_ on: Bool) -> Order { Order(0x400B, on ? 1 : 0) }
@@ -73,7 +80,7 @@ struct Order: Equatable {
     static func patrol(around: Bool, stay: Int) -> Order { Order(0x4007, Data(be32: around ? 1 : 0) + Data(be32: UInt32(clamping: stay))) }
 
     /// Replies that carry a fresh `Info`.
-    static let infoReplies: Set<UInt16> = [0x331, 0x130B, 0x130C, 0x130D, 0x1316, 0x1320, 0x1322, 0x132E, 0x1336, 0x133C, 0x1340, 0x135E, 0x136C]
+    static let infoReplies: Set<UInt16> = [0x331, 0x130B, 0x130C, 0x130D, 0x1316, 0x1320, 0x1322, 0x132E, 0x1336, 0x133C, 0x1340, 0x135E, 0x136C, 0x1381, 0x1383]
 }
 
 /// A stretch of video on the camera's memory card.

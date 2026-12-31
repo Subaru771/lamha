@@ -15,3 +15,4 @@ tools/alerts_setup.py
 alerts/
 tools/camera_try.py
 tools/camera_auto.py
+tools/camera_probe.py

@@ -57,6 +57,7 @@ final class Feed {
     @ObservationIgnored private var rounds: Task<Void, Never>?
     /// What the camera last said about itself, with the change just asked for already shown.
     private(set) var info: Info?
+    private(set) var hasLamp = false, version = ""
     private(set) var talking = false
     private(set) var voiceLevel: Float = 0
     private(set) var places: [Place] = []
@@ -139,6 +140,8 @@ final class Feed {
         } }
         l.onInfo = { [weak self, weak l] i in Task { @MainActor in if let self, let l, self.link === l { self.learn(i) } } }
         l.onSaved = { [weak self] n in Task { @MainActor in self?.saved(n) } }
+        l.onLamp = { [weak self, weak l] v in Task { @MainActor in if let self, let l, self.link === l { self.hasLamp = v } } }
+        l.onVersion = { [weak self, weak l] v in Task { @MainActor in if let self, let l, self.link === l { self.version = v } } }
         l.onClips = { [weak self] c in Task { @MainActor in self?.clips = c } }
         l.onMoment = { [weak self] d in Task { @MainActor in
             guard let self, self.moment != nil else { return }
@@ -149,7 +152,7 @@ final class Feed {
     }
     private func disconnect() {
         if recordingSince != nil { record() }
-        talk(false); moment = nil; clips = nil; info = nil; known = nil; saving = false
+        talk(false); moment = nil; clips = nil; info = nil; known = nil; hasLamp = false; version = ""; saving = false
         turning = nil; link?.stop(); link = nil; UIApplication.shared.isIdleTimerDisabled = false
     }
     private func remember(_ a: String, _ id: String) {
@@ -178,6 +181,11 @@ final class Feed {
         }
     }
     func send(_ o: Order) { link?.send(o) }
+    /// Off means the camera stops watching, recording and sending alerts. It stays on the Wi-Fi so it can be turned on again.
+    func power(_ on: Bool) {
+        if !on { patrol(false); turn(nil) }
+        change(.asleep(!on)) { $0.asleep = !on }
+    }
     func restart() { link?.send(.restart); note = "The camera is restarting. It will be back in about a minute." }
 
     // MARK: Saved places
