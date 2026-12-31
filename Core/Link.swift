@@ -54,13 +54,15 @@ final class Link {
 
     private func run() {
         var address = camera.lastAddress
+        /// After a miss the advice stays on the screen while the search goes on.
+        var missed = false
         while on {
-            onState(.searching)
+            if !missed { onState(.searching) }
             let wifi = Network.wifi(), gates = Away.servers(lock.withLock { servers } ?? "")
             if home, wifi != nil || fixed != nil, let s = Socket(home: true) {
                 defer { s.shut() }
                 if let (from, hello) = find(s, first: address, rounds: gates.isEmpty ? 8 : 4) {
-                    address = from.text; settle(false); onAddress(from.text); onState(.connecting)
+                    address = from.text; settle(false); onAddress(from.text); missed = false; onState(.connecting)
                     if talk(s, from, hello) { onState(.refused); return }
                     pause(1); continue
                 }
@@ -69,11 +71,12 @@ final class Link {
             if on, !gates.isEmpty, fixed == nil || !home, let s = Socket(home: false) {
                 defer { s.shut() }
                 if let relay = Away.reach(camera, gates, s, heard: &heard, on: { self.on }) {
-                    settle(true); onState(.connecting)
+                    settle(true); missed = false; onState(.connecting)
                     if talk(s, relay, nil) { onState(.refused); return }
                     pause(1); continue
                 }
             }
+            missed = true
             if on { onState(wifi == nil && fixed == nil && !heard && !gates.isEmpty ? .noNetwork : .notFound) }
             pause(3)
         }
