@@ -17,3 +17,4 @@ tools/camera_try.py
 tools/camera_auto.py
 tools/camera_probe.py
 tools/camera_away.py
+tools/camera_relay.py
